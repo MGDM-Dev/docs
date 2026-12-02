@@ -13,7 +13,7 @@ Webhooks are configured in the [developer console](https://console.mgpass.net). 
 
 - **Endpoint URL** -- your HTTPS endpoint that receives webhook payloads
 - **Event types** -- which events you want to subscribe to
-- **Application scope** (optional) -- only receive events from a specific OAuth client
+- **Application scope** -- receive events for the [Application](/guides/applications) that owns the webhook
 
 ## Payload Format
 
@@ -143,7 +143,7 @@ app.post('/webhook', (req, res) => {
 | `rewards.tier_promoted` | User promoted to a higher tier |
 | `rewards.redeemed` | Catalog item redeemed |
 
-### Payment Events
+### Payment events
 
 For [one-off payments](/guides/one-off-payments). `failed` and `abandoned` are separate
 events because they are different things that happened to a buyer.
@@ -152,7 +152,42 @@ events because they are different things that happened to a buyer.
 |-------|-------------|
 | `payment.succeeded` | Money moved. Safe to fulfil. |
 | `payment.failed` | The provider declined the charge |
-| `payment.abandoned` | Nobody completed the charge before it expired |
+| `payment.abandoned` | The payment expired, or you cancelled it while pending. Cancellation adds `cancelled: true` to `data`. |
+| `payment.late_success_after_cancel` | Money arrived after cancellation. Emitted instead of `payment.succeeded`. [Accept the payment](/api-reference/payments/accept-payment) by `accept_by` if you can still fulfil it. |
+| `payment.refund_updated` | A refund status changed, whether automatic or initiated by your Application. |
+
+Payment events other than `payment.refund_updated` include `cancelled_at`, `accept_by`
+and `accepted_at` in `data`, each unix seconds or `null`. See the
+[payment event payload](/guides/one-off-payments#webhooks-sooner-but-not-surer) and
+[cancellation flow](/guides/one-off-payments#cancelling-a-payment).
+
+`payment.refund_updated` uses a separate `data` shape:
+
+| Field | Meaning |
+|-------|---------|
+| `refund_id` | Refund ID. |
+| `payment_id` | Payment ID. |
+| `payment_reference` | Your original payment reference. |
+| `amount_pesewas` | Refund amount in minor units of `currency`. The field name stays the same for every currency. |
+| `currency` | Currency of the refund amount. |
+| `status` | `pending`, `processing`, `needs_attention`, `processed` or `failed`. |
+| `failure_reason` | Failure reason, or `null`. |
+| `automatic` | `true` when the refund uses the reserved `mgp-auto-cancel:` idempotency-key prefix. |
+
+For example, a processed automatic refund has this `data`:
+
+```json
+{
+  "refund_id": "mgp_ref_01HXR7Q2ZK",
+  "payment_id": "pay_01HXR3M4K2",
+  "payment_reference": "acme-ORD-4821",
+  "amount_pesewas": 5000, // GHS 50.00 in pesewas
+  "currency": "GHS",
+  "status": "processed",
+  "failure_reason": null,
+  "automatic": true
+}
+```
 
 ### Cashback Events
 
@@ -215,6 +250,24 @@ POST /api/developer/applications/{application_id}/webhooks/{webhook_id}/test
 
 Operators can also press **Send Test Event** on the webhook in the admin
 console.
+
+Both test endpoints accept an optional JSON body:
+
+```json
+{ "event_type": "payment.late_success_after_cancel" }
+```
+
+Set `Content-Type: application/json` when sending it. Supported values are:
+
+- `payment.late_success_after_cancel`
+- `payment.refund_updated`
+- `payment.abandoned`
+- `payment.succeeded`
+
+The selected event uses the same payload fields as a real event, with `test: true`
+inside `data`. The abandonment sample also includes `cancelled: true`. Any other
+`event_type`, including `payment.failed`, returns `400 invalid_request`.
+Omit the body or `event_type` to keep the existing `webhook.test` ping.
 
 The event is signed server-side with the stored secret, exactly as a real
 delivery is — the secret is never returned. The response reports what your
