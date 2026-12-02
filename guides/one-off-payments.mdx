@@ -194,8 +194,8 @@ const res = await fetch(
   { headers: { "X-API-Key": paymentsApiKey } }
 );
 const payment = await res.json();
-if (payment.status === "succeeded") {
-  // Fulfil.
+if (payment.status === "succeeded" && (!payment.cancelled_at || payment.accepted_at)) {
+  // Fulfil idempotently.
 }
 ```
 
@@ -214,6 +214,18 @@ do when the answer is still `pending`.
 Ticket issuance, order fulfilment and anything else irreversible hangs off
 confirmation, never off the response to `POST /v1/payments`. There are two
 confirmation paths, and you should understand the trade-off before you pick one.
+
+`provider_status` is the latest recorded evidence from the payment provider, from a
+verification, a charge call or a webhook. It is trimmed, lowercased and stored only
+when it matches `^[a-z][a-z_-]{0,31}$`. `null` means mgPass has no valid recorded
+provider status. The provider's `abandoned` means no charge has been attempted yet;
+it does not mean the buyer has left.
+
+`provider_status_at` is unix seconds when mgPass asked the payment provider or received
+its notification, not when a slow answer finished. Older evidence cannot overwrite
+newer evidence. Act on `status`, not `provider_status`. If `cancelled_at` is set and
+`accepted_at` is null, a `succeeded` payment still needs [acceptance](#cancelling-a-payment)
+before you fulfil it. See the [payment fields](/api-reference/payments/get-payment-by-reference#response).
 
 ### Poll: the path that cannot silently stop
 
@@ -235,7 +247,7 @@ do not need to do anything. Poll every few minutes, not every second.
 <Note>
   **Use one of these two, not the list.** `GET /v1/payments/by-reference/{reference}`
   and `GET /v1/payments?reference=...` both reconcile a stale pending payment. Fetching
-  the whole list and picking your payment out of it client-side does **not** — a plain
+  the whole list and picking your payment out of it in your code does **not** — a plain
   browse stays a plain read, so a payment waiting on a confirmation that never arrived
   will read `pending` for as long as you keep looking at it that way.
 
@@ -245,19 +257,23 @@ do not need to do anything. Poll every few minutes, not every second.
 ### Webhooks: sooner, but not surer
 
 Webhooks remain available and are still useful as a latency optimisation — they tell
-you sooner. Three events, registered on your [webhook endpoint](/guides/webhooks):
+you sooner. Register the [payment events](/guides/webhooks#payment-events) on your webhook endpoint:
 
 | Event | When |
 |---|---|
 | `payment.succeeded` | Money moved. Fulfil. |
 | `payment.failed` | The provider declined it. `failure_reason` says why. |
-| `payment.abandoned` | Nobody completed it before `expires_at`. |
+| `payment.abandoned` | The payment expired, or you cancelled it while pending (`cancelled: true`). |
+| `payment.late_success_after_cancel` | Money arrived after cancellation. Accept it by `accept_by` if you can still fulfil. |
+| `payment.refund_updated` | A refund status changed, whether automatic or initiated by your Application. |
 
-`failed` and `abandoned` are separate events on purpose. One buyer was refused, the
-other walked away — you will almost certainly word those differently, and you should not
-have to re-derive which happened from a status field.
+`failed` and `abandoned` describe different payment outcomes. Neither proves that a
+late success is impossible.
 
-Every event carries the same payload, with `null` where a field cannot apply:
+Payment events other than `payment.refund_updated` carry the following fields, with
+`null` where a field cannot apply. A cancellation-triggered `payment.abandoned` also
+includes `cancelled: true`. See the [refund event payload](/guides/webhooks#payment-events)
+for its separate shape:
 
 ```json
 {
@@ -269,14 +285,17 @@ Every event carries the same payload, with `null` where a field cannot apply:
     "application_id": "app_acme",
     "reference": "acme-ORD-4821",
     "status": "succeeded",
-    "amount": 46000,
+    "cancelled_at": null,
+    "accept_by": null,
+    "accepted_at": null,
+    "amount": 46000, // GHS 460.00 in pesewas
     "currency": "GHS",
     "channel": "mobile_money",
     "provider_reference": "mgp_pay_01HXR3M4K2",
     "failure_reason": null,
     "paid_at": 1789716652,
-    "settled_amount": 44000,
-    "platform_fee": 2000,
+    "settled_amount": 44000, // GHS 440.00 in pesewas
+    "platform_fee": 2000, // GHS 20.00 in pesewas
     "split_subaccount": "ACCT_organizer123",
     "user_id": "usr_abc123",
     "metadata": { "order_id": "4821" }
@@ -333,14 +352,14 @@ willing to measure.
   orders against `GET /v1/payments/by-reference/{reference}` as a backstop.
 </Warning>
 
-A payment reaches one of these and then stops moving:
+Use the payment status together with its cancellation and acceptance timestamps:
 
 | `status` | Meaning |
 |---|---|
 | `pending` | Started, no money confirmed either way. Not a failure — it may still resolve. |
-| `succeeded` | Money taken. Fulfil. |
+| `succeeded` | Money taken. Fulfil unless `cancelled_at` is set and `accepted_at` is null; accept that late success first. |
 | `failed` | The provider told us it failed. `failure_reason` says why. |
-| `abandoned` | The payment window closed with no completion. Different from `failed`: it means no answer ever came, not that anyone declined. |
+| `abandoned` | The payment expired without completion, or a pending payment was cancelled. A late success can still arrive. |
 | `refunded` | Settled and later reversed. |
 
 `abandoned` is a real outcome, not a stuck row. A charge left pending forever would show
@@ -350,12 +369,86 @@ window passes. Set `ttl_seconds` to change that window (300 to 86400, default 36
 <Warning>
   Do not treat a long-lived `pending` as dead. If you void a discount, release stock or
   reverse loyalty points on it, you will do so to buyers whose payment simply had not
-  resolved yet. Only `failed` means the money is not coming; only `abandoned` means the
-  window closed.
+  resolved yet. Cancel first and handle a possible late success. A `failed` or
+  `abandoned` payment can still become `succeeded`.
 </Warning>
 
 A late failure after a success cannot flip a settled payment back. Once money has moved,
 the record reflects that.
+
+## Cancelling a payment
+
+To release stock, a discount, points or another reservation held by an order, call
+[cancel payment](/api-reference/payments/cancel-payment) before releasing it. Cancellation
+records your decision locally; it does not stop the payment provider from collecting money.
+
+<Steps>
+  <Step title="Cancel before releasing reservations">
+    Send `POST /v1/payments/by-reference/{reference}/cancel` with `X-API-Key` and no body.
+    You can also use `POST /v1/payments/{payment_id}/cancel`.
+
+    For a pending payment, mgPass attempts live verification first. A `409 already_paid`
+    means money was confirmed, possibly during that check: fulfil the order and keep
+    its reservations. The `409` and `422` cancel responses include the payment fields
+    alongside a top-level `error` string.
+  </Step>
+  <Step title="Read the cancellation result">
+    A `200` includes the payment fields and `replayed`. A payment still pending after
+    verification becomes `abandoned` and emits [payment.abandoned](/guides/webhooks#payment-events) with
+    `cancelled: true`. A failed or abandoned payment keeps its status. `cancelled_at`
+    records the cancellation time in unix seconds.
+
+    A new cancellation includes `late_success_risk`:
+
+    - `low`: verification reported the provider's `abandoned`. Without live verification, the stored provider status is `abandoned` or there is no provider reference.
+    - `high`: verification returned another unpaid status, including `failed`. Without live verification, there is a provider reference and the stored status is not `abandoned`.
+    - `unknown`: verification could not complete, including a missing provider reference on a pending payment.
+
+    None guarantees that money cannot arrive. Repeating a cancellation returns
+    `replayed: true` and omits `late_success_risk`, including if the cancelled payment
+    has since succeeded. An already refunded payment returns `409 already_refunded`.
+    Check the returned payment before changing your order.
+  </Step>
+  <Step title="Accept a late success only if you can fulfil">
+    If money arrives after cancellation, `status` becomes `succeeded` and mgPass emits
+    [payment.late_success_after_cancel](/guides/webhooks#payment-events) instead of
+    `payment.succeeded`. `accept_by` is the time mgPass records the success plus
+    600 seconds. It is not based on the provider's `paid_at`.
+
+    If you can still fulfil, [accept the payment](/api-reference/payments/accept-payment)
+    with `POST /v1/payments/by-reference/{reference}/accept` and no body, using the same
+    `X-API-Key`. The by-ID alternative is `POST /v1/payments/{payment_id}/accept`.
+    Acceptance is allowed through `accept_by`, provided no refund record exists and
+    the automatic refund has not been claimed.
+
+    A `200` includes the payment, `accepted_at` and `replayed`. A repeat acceptance
+    returns `replayed: true`. Fulfil only after acceptance succeeds. Acceptance and
+    the automatic refund cannot both happen.
+  </Step>
+</Steps>
+
+If you cannot fulfil, leave the payment unaccepted. After `accept_by`, mgPass schedules
+an automatic refund on its next eligible sweep. The sweep runs every 15 minutes when
+refunds are enabled and handles at most 25 payments per run, including recovery and
+retries, so work can carry over to a later sweep. The initial refund uses the remaining balance:
+the payment amount minus refunds that have not failed. It creates no refund when
+nothing remains. While refunds are disabled, due payments wait until refunds resume.
+
+A failed automatic refund becomes eligible for retry after an hour. Retries stop
+seven days after that refund was created. An unresolved refund is not treated as a
+failed refund and is not automatically submitted again. `auto_refund` shows
+`{ refund_id, status }` once a record exists; otherwise it is `null`. Track changes
+through [payment.refund_updated](/guides/webhooks#payment-events).
+
+The idempotency-key prefix `mgp-auto-cancel:` is reserved for automatic refunds.
+An Application-supplied refund key with this prefix is rejected with `400 invalid_request`.
+
+Recommended handling:
+
+- Release reservations after a successful cancellation when the returned `status` is `failed` or `abandoned`. On `already_paid`, fulfil and keep the reservations.
+- Keep watching cancelled payments for late success. Do not fulfil a `succeeded` payment with `cancelled_at` set and `accepted_at` null.
+- Accept by `accept_by` if you can fulfil; otherwise let the automatic refund proceed.
+- Deduplicate webhook deliveries and fulfilment. Follow refund updates until the refund outcome is known.
 
 ## Settlement
 
@@ -463,18 +556,31 @@ worth defaulting to, rather than leaving them to discover a threshold they never
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_request` | `reference` missing, or neither `customer_email` nor `customer_phone` given. |
+| 400 | `invalid_request` | `reference` missing, neither `customer_email` nor `customer_phone` given, or an Application-supplied refund key uses the reserved `mgp-auto-cancel:` prefix. |
 | 400 | `invalid_phone` | `customer_phone` could not be read as a Ghanaian number. |
 | 400 | `invalid_amount` | Not a positive integer in minor units, or above the per-charge ceiling. |
 | 400 | `invalid_momo_provider` | Not `mtn`, `vod` or `atl`. |
 | 400 | `unsupported_currency` | Not `GHS` or `USD`. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 403 | `channel_not_allowed` | That channel is not enabled for your Application. |
-| 429 | `rate_limit_exceeded` | More than 300 charges in the current minute. |
+| 404 | `not_found` | No matching payment for this Application. |
+| 409 | `already_paid` | Cancel found a succeeded payment. Fulfil; keep the order's reservations. |
+| 409 | `already_refunded` | Cancel found an already refunded payment. |
+| 409 | `accept_window_closed` | The acceptance deadline passed. |
+| 409 | `refund_started` | A refund record exists, even if it failed, or an automatic refund has been claimed. Includes `refund_id` when a record exists. |
+| 409 | `not_acceptable` | The payment does not meet the acceptance conditions. |
+| 422 | `not_cancellable` | This payment cannot be cancelled. |
+| 429 | `rate_limit_exceeded` | A charge or read limit was reached, or cancellation exceeded 10 attempts per payment per minute or could not claim an attempt. Cancel responses include `Retry-After: 60`. |
 | 502 | `provider_error` | The provider refused. The payment is recorded as failed and `details.payment_id` identifies it. |
 
-Errors use the envelope described in [API conventions](/guides/api-conventions).
+Errors use the envelope described in [API conventions](/guides/api-conventions), with
+these exceptions: cancel's `409` and `422` responses contain `error` plus the payment
+fields; accept's `409` responses contain `error` and, for `refund_started`, `refund_id`
+when available. Accept errors do not include the payment.
 
 ## Rate limits
 
 Per Application, per minute: **300** charges, **600** reads.
+
+Cancellation allows **10 attempts per payment per minute**, including replays.
+A rejected attempt returns `429 rate_limit_exceeded` with `Retry-After: 60`.

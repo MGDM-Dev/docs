@@ -4360,6 +4360,146 @@ paths:
         '404':
           description: No payment with that reference for this Application.
 
+  /v1/payments/by-reference/{reference}/cancel:
+    post:
+      operationId: cancelOneOffPayment
+      tags: [Payments]
+      security: [{ tenantApiKey: [] }]
+      summary: Cancel a payment
+      description: >
+        Cancel before releasing an order's reservations. Send no body. Also available
+        as POST /v1/payments/{payment_id}/cancel. For a pending payment, mgPass attempts
+        live verification first. Cancellation is local and cannot stop a later charge.
+        A payment still pending after verification becomes abandoned and emits
+        payment.abandoned with cancelled true; failed and abandoned payments keep their status. If verification finds
+        the payment paid, fulfil the order and keep its reservations.
+      parameters:
+        - { name: reference, in: path, required: true, schema: { type: string }, example: acme-ORD-4821 }
+      responses:
+        '200':
+          description: >
+            The payment fields at the top level, plus replayed. A repeated cancellation
+            returns replayed true and omits late_success_risk, including after late success.
+            An already refunded payment returns 409 instead.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OneOffPayment'
+                  - type: object
+                    required: [replayed]
+                    properties:
+                      replayed:
+                        type: boolean
+                        description: True if this payment was already cancelled.
+                      late_success_risk:
+                        type: string
+                        enum: [low, high, unknown]
+                        description: >
+                          Present only on a new cancellation. low means verification
+                          reported abandoned, or without live verification the stored
+                          provider status is abandoned or there is no provider reference.
+                          high means verification returned another unpaid status, including
+                          failed, or without live verification there is a provider reference
+                          and the stored status is not abandoned. unknown means verification
+                          could not complete, including a missing provider reference on a
+                          pending payment. None guarantees that money cannot arrive.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: '`not_found` — no matching payment for this Application.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: >
+            already_paid means the payment succeeded, possibly during verification;
+            fulfil and keep the order's reservations. already_refunded means the payment
+            is refunded. Both return the payment fields alongside error.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OneOffPayment'
+                  - type: object
+                    required: [error]
+                    properties:
+                      error: { type: string, enum: [already_paid, already_refunded] }
+        '422':
+          description: '`not_cancellable` — this payment cannot be cancelled. Includes the payment fields.'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OneOffPayment'
+                  - type: object
+                    required: [error]
+                    properties:
+                      error: { type: string, enum: [not_cancellable] }
+        '429':
+          description: >
+            rate_limit_exceeded — more than 10 cancel attempts per payment per minute,
+            including replays, or the limiter could not claim an attempt.
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema: { type: string, enum: ['60'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/payments/by-reference/{reference}/accept:
+    post:
+      operationId: acceptCancelledOneOffPayment
+      tags: [Payments]
+      security: [{ tenantApiKey: [] }]
+      summary: Accept a payment after cancellation
+      description: >
+        Keep a late success when you can still fulfil the order. Send no body. Also
+        available as POST /v1/payments/{payment_id}/accept. The payment must have
+        succeeded after cancellation. Accept no later than accept_by, which is 600
+        seconds after mgPass records success, provided no refund record exists and
+        the automatic refund has not been claimed. Acceptance and the automatic
+        refund cannot both happen. Fulfil only after acceptance succeeds.
+      parameters:
+        - { name: reference, in: path, required: true, schema: { type: string }, example: acme-ORD-4821 }
+      responses:
+        '200':
+          description: >
+            The payment fields at the top level, including accepted_at, plus replayed.
+            Repeating an acceptance returns replayed true even after the deadline.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OneOffPayment'
+                  - type: object
+                    required: [accepted_at, replayed]
+                    properties:
+                      accepted_at: { type: integer, description: Unix seconds when the late success was accepted. }
+                      replayed: { type: boolean, description: True if this payment was already accepted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: '`not_found` — no matching payment for this Application.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: >
+            refund_started means a refund record exists, even if it failed, or the
+            automatic refund has been claimed. Otherwise accept_window_closed means
+            accept_by has passed; not_acceptable means the payment does not meet the
+            acceptance conditions. Does not include the payment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, enum: [accept_window_closed, refund_started, not_acceptable] }
+                  refund_id:
+                    type: string
+                    description: Present with refund_started only when a refund record exists.
+
   # ──── Payout destinations ────
 
   /v1/payout-destinations:
@@ -6110,6 +6250,45 @@ components:
           type: string
           enum: [pending, succeeded, failed, abandoned, refunded]
           description: '`abandoned` is a charge nobody completed before it expired — a real outcome, not a stuck row.'
+        provider_status:
+          type: [string, 'null']
+          pattern: '^[a-z][a-z_-]{0,31}$'
+          description: >
+            Latest recorded status from the payment provider, from verification, a
+            charge call or a webhook. Trimmed and lowercased; stored only when it
+            matches the pattern. Null means no valid provider status is recorded.
+            Evidence, not payment state; act on status. The provider's abandoned
+            means no charge has been attempted yet, not that the buyer has left.
+        provider_status_at:
+          type: [integer, 'null']
+          description: >
+            Unix seconds when mgPass asked the payment provider or received its
+            notification, not when a slow answer finished. Older timestamps cannot
+            overwrite newer evidence. Null when no provider status is recorded.
+        cancelled_at:
+          type: [integer, 'null']
+          description: >
+            Unix seconds when cancellation was recorded, or null. A pending payment
+            becomes abandoned on cancellation. If it later succeeds, accept it before
+            fulfilling the order.
+        accept_by:
+          type: [integer, 'null']
+          description: >
+            Acceptance deadline in unix seconds, or null. Set to the time mgPass
+            records success after cancellation plus 600 seconds, not paid_at plus
+            600 seconds.
+        accepted_at:
+          type: [integer, 'null']
+          description: Unix seconds when the late success was accepted, or null.
+        auto_refund:
+          type: [object, 'null']
+          description: >
+            The automatic refund, or null if no automatic refund record exists yet.
+            Null does not mean acceptance is still possible.
+          required: [refund_id, status]
+          properties:
+            refund_id: { type: string, description: The automatic refund's ID. }
+            status: { type: string, enum: [pending, processing, needs_attention, processed, failed] }
         amount: { type: integer, description: 'What you asked to charge, in minor units.' }
         currency: { type: string, enum: [GHS, USD] }
         channel: { type: [string, 'null'], enum: [card, mobile_money, bank, ussd, bank_transfer, null] }
@@ -6137,6 +6316,9 @@ components:
           type: [integer, 'null']
           description: What was retained, when a split applied.
         split_subaccount: { type: [string, 'null'] }
+        metadata:
+          type: [object, 'null']
+          description: The metadata you sent when creating the payment, or null.
         failure_reason: { type: [string, 'null'] }
         created_at: { type: integer, description: Unix epoch seconds. }
         paid_at: { type: [integer, 'null'] }

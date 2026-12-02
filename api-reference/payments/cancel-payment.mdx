@@ -1,0 +1,76 @@
+---
+title: "Cancel a payment"
+description: "Cancel a payment before releasing what an order held."
+api: "POST /v1/payments/by-reference/{reference}/cancel"
+---
+
+To release stock, a discount or another order reservation, cancel the payment first. See the [cancellation flow](/guides/one-off-payments#cancelling-a-payment).
+
+Requires the `X-API-Key` header with your [Application's](/guides/applications) Payments capability key. Send no request body.
+
+You can also use `POST /v1/payments/{payment_id}/cancel` with the mgPass payment ID.
+
+For a pending payment, mgPass attempts live verification with the payment provider before cancelling. If verification finds it paid, the API returns `409 already_paid`: fulfil the order and keep its reservations. Cancellation is local; it cannot prevent the payment provider from collecting money later.
+
+## Path parameters
+
+<ParamField path="reference" type="string" required>
+  Your order reference, as sent when creating the payment.
+</ParamField>
+
+## Response
+
+`200` returns the [payment fields](/api-reference/payments/get-payment-by-reference#response) at the top level, plus `replayed` and, on a new cancellation, `late_success_risk`.
+
+<ResponseField name="status" type="string">
+  A payment still pending after verification becomes `abandoned` and emits [payment.abandoned](/guides/webhooks#payment-events) with `cancelled: true`. A payment already `failed` or `abandoned` keeps its status and does not emit another abandonment event.
+</ResponseField>
+
+<ResponseField name="cancelled_at" type="integer">
+  Unix seconds when cancellation was recorded.
+</ResponseField>
+
+<ResponseField name="replayed" type="boolean">
+  `false` on a new cancellation. `true` if already cancelled, including a late success after cancellation. An already refunded payment returns `409 already_refunded` instead.
+</ResponseField>
+
+<ResponseField name="late_success_risk" type="string">
+  Present only on a new cancellation. A risk indication, not a guarantee that money cannot arrive.
+
+  - `low`: live verification reported `abandoned`. If no live verification was needed, the stored provider status is `abandoned` or there is no provider reference.
+  - `high`: live verification returned another unpaid status, including `failed`. If no live verification was needed, there is a provider reference and the stored provider status is not `abandoned`.
+  - `unknown`: live verification could not complete, including when a pending payment has no provider reference.
+</ResponseField>
+
+If money arrives later, mgPass emits [payment.late_success_after_cancel](/guides/webhooks#payment-events). [Accept the payment](/api-reference/payments/accept-payment) by `accept_by` if you can still fulfil it. Otherwise, let the [automatic refund flow](/guides/one-off-payments#cancelling-a-payment) handle it.
+
+## Errors
+
+The `409` and `422` responses contain a top-level `error` string alongside the payment fields.
+
+| Status | Code | When |
+|--------|------|------|
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | No matching payment for this Application. |
+| 409 | `already_paid` | The payment succeeded, possibly during live verification. Fulfil; do not release the order's reservations. |
+| 409 | `already_refunded` | The payment is already refunded. |
+| 422 | `not_cancellable` | This payment cannot be cancelled. |
+| 429 | `rate_limit_exceeded` | More than 10 cancel attempts per payment per minute, including replays, or the limiter could not claim an attempt. The response includes `Retry-After: 60`. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/payments/by-reference/acme-ORD-4821/cancel" \
+  -H "X-API-Key: $API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  `https://auth.mgpass.net/v1/payments/by-reference/${encodeURIComponent(orderReference)}/cancel`,
+  { method: "POST", headers: { "X-API-Key": apiKey } },
+);
+const data = await res.json();
+// Check res.status and data.status before releasing the order's reservations.
+```
+
+</CodeGroup>

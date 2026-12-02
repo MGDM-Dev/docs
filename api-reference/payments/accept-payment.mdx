@@ -1,0 +1,61 @@
+---
+title: "Accept a payment after cancellation"
+description: "Keep a late payment when you can still fulfil the order."
+api: "POST /v1/payments/by-reference/{reference}/accept"
+---
+
+To keep a sale after [cancelling its payment](/api-reference/payments/cancel-payment), accept the late success before fulfilling the order. See [payment.late_success_after_cancel](/guides/webhooks#payment-events).
+
+Requires the `X-API-Key` header with your [Application's](/guides/applications) Payments capability key. Send no request body.
+
+You can also use `POST /v1/payments/{payment_id}/accept` with the mgPass payment ID.
+
+The payment must have succeeded after cancellation. Accept it no later than `accept_by`, which is 600 seconds after mgPass records that success. No refund can have been recorded, and the automatic refund must not have been claimed. Acceptance and the automatic refund cannot both happen. See the [automatic refund flow](/guides/one-off-payments#cancelling-a-payment).
+
+## Path parameters
+
+<ParamField path="reference" type="string" required>
+  Your order reference, as sent when creating the payment.
+</ParamField>
+
+## Response
+
+`200` returns the [payment fields](/api-reference/payments/get-payment-by-reference#response) at the top level, plus `replayed`.
+
+<ResponseField name="accepted_at" type="integer">
+  Unix seconds when you accepted the late success. Fulfil only after acceptance succeeds.
+</ResponseField>
+
+<ResponseField name="replayed" type="boolean">
+  `false` for a new acceptance. `true` if the payment was already accepted, even if the acceptance window has since closed.
+</ResponseField>
+
+## Errors
+
+The `409` response contains a top-level `error` string. It does not include the payment. `refund_started` also includes `refund_id` when a refund record exists.
+
+| Status | Code | When |
+|--------|------|------|
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | No matching payment for this Application. |
+| 409 | `accept_window_closed` | `accept_by` has passed and the payment was not already accepted. |
+| 409 | `refund_started` | A refund record exists, even if it failed, or the automatic refund has already been claimed. `refund_id` is present only when a refund record exists. |
+| 409 | `not_acceptable` | The payment does not meet the acceptance conditions. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/payments/by-reference/acme-ORD-4821/accept" \
+  -H "X-API-Key: $API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  `https://auth.mgpass.net/v1/payments/by-reference/${encodeURIComponent(orderReference)}/accept`,
+  { method: "POST", headers: { "X-API-Key": apiKey } },
+);
+const data = await res.json();
+// Fulfil idempotently only after a successful acceptance response.
+```
+
+</CodeGroup>

@@ -93,6 +93,8 @@ Omitting `channel` is the right default for most integrations. Send one only whe
 
 ## Response
 
+Each payment also includes `provider_status`, `provider_status_at`, `cancelled_at`, `accept_by`, `accepted_at` and `auto_refund`. See the [complete payment fields](/api-reference/payments/get-payment-by-reference#response).
+
 <ResponseField name="payment_id" type="string" />
 
 <ResponseField name="reference" type="string">

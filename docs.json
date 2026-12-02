@@ -234,6 +234,8 @@
             "pages": [
               "api-reference/payments/create-payment",
               "api-reference/payments/get-payment-by-reference",
+              "api-reference/payments/cancel-payment",
+              "api-reference/payments/accept-payment",
               "api-reference/payments/list-payments",
               "api-reference/payments/create-payout-destination",
               "api-reference/payments/get-payout-destination",
