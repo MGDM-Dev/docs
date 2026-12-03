@@ -148,7 +148,7 @@ settings to [update the Payments capability](/api-reference/applications/update-
 `buyer_email_mode` accepts `off` or `mgpass`. `buyer_email_kinds` defaults to `null`,
 which enables all five kinds when the mode is `mgpass`. Supply an array to select
 kinds, such as `["receipt", "refund_completed"]`. An empty array enables none.
-Capability responses return that selection as a JSON-encoded string or `null`.
+Capability responses return the selection the same way: an array, or `null` for all kinds.
 
 Before setting the mode to `mgpass`, set a valid bare email address on the
 Application's [`support_email`](/api-reference/applications/update-application).

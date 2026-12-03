@@ -44,7 +44,9 @@ Requires an admin bearer token.
 
 <ParamField body="default_platform_fee" type="integer" />
 
-<ParamField body="allowed_channels" type="array" />
+<ParamField body="allowed_channels" type="array | null">
+  `null` (the default) allows every channel. Otherwise a non-empty list of distinct channels from `card`, `mobile_money`, `bank`, `ussd`, `bank_transfer`. An Application that only wants mobile money can say so once here. A charge that names a channel outside the list is refused with `403 channel_not_allowed`.
+</ParamField>
 
 <ParamField body="statement_descriptor" type="string" />
 
@@ -58,10 +60,13 @@ The updated capability, with the same [fields as enable](/api-reference/applicat
   `off` or `mgpass`. Defaults to `off`.
 </ResponseField>
 
-<ResponseField name="buyer_email_kinds" type="string | null">
-  `null` means all kinds. A selection is returned as a JSON-encoded string, such as
-  `"[\"receipt\",\"refund_completed\"]"`, even though the request accepts an array.
-  `"[]"` selects none.
+<ResponseField name="buyer_email_kinds" type="array | null">
+  `null` means all kinds. Otherwise the selected kinds, such as `["receipt", "refund_completed"]`.
+  `[]` selects none.
+</ResponseField>
+
+<ResponseField name="allowed_channels" type="array | null">
+  `null` allows every channel. Otherwise the allowed channels, such as `["card", "mobile_money"]`.
 </ResponseField>
 
 ## Errors
@@ -72,6 +77,7 @@ The updated capability, with the same [fields as enable](/api-reference/applicat
 | 400 | `settlement_mode_required` | `settlement_mode` is not one of the three values. |
 | 400 | `invalid_request` | `default_payout` was sent but the resulting mode is not `destination`. |
 | 400 | `payout_destination_required` | Switching to `destination` with no existing default and no `default_payout`, or a `default_payout` that is not usable. The [enable errors](/api-reference/applications/enable-payments-capability#errors) list what makes it unusable. |
+| 400 | `invalid_allowed_channels` | `allowed_channels` is not `null` or a non-empty list of distinct known channels. The message lists them. |
 | 400 | `wallet_not_settleable` | An AirtelTigo wallet was given as the payout destination. It can be charged, not settled to. |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_mode must be off or mgpass` |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_kinds must be null or an array of supported email kinds` |

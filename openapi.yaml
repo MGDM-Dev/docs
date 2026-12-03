@@ -4953,7 +4953,7 @@ paths:
                     Null selects all five kinds when the mode is mgpass; an empty array
                     selects none. Unsupported kinds or non-array, non-null values are
                     rejected. Responses
-                    return a JSON-encoded string or null instead of an array.
+                    return the selection the same way, as an array or null.
                 settlement_mode:
                   type: string
                   enum: [destination, per_payment, platform]
@@ -4970,8 +4970,10 @@ paths:
                   description: Flat fee in minor units retained on each split payment, when the charge does not specify one.
                 allowed_channels:
                   type: [array, 'null']
+                  minItems: 1
+                  uniqueItems: true
                   items: { type: string, enum: [card, mobile_money, bank, ussd, bank_transfer] }
-                  description: Null means all. An Application that only wants mobile money can say so once here.
+                  description: Null allows every channel. Otherwise a non-empty list of distinct channels. An Application that only wants mobile money can say so once here.
                 statement_descriptor: { type: [string, 'null'], description: What the payer sees on their statement or prompt. }
                 is_active: { type: boolean, default: true }
       responses:
@@ -4992,7 +4994,9 @@ paths:
             when destination is chosen without a usable default_payout (a required field
             missing or blank, an unknown destination_type, subaccount_percentage outside
             0-100, or a reference that is empty or already used by this Application),
-            wallet_not_settleable for an unsupported payout wallet.
+            wallet_not_settleable for an unsupported payout wallet,
+            invalid_allowed_channels when allowed_channels is not null or a non-empty
+            list of distinct known channels.
             invalid_buyer_email_settings has one of these messages:
             "buyer_email_mode must be off or mgpass";
             "buyer_email_kinds must be null or an array of supported email kinds";
@@ -5039,7 +5043,7 @@ paths:
                     The initial default is null. Null selects all five kinds when the mode is mgpass; an empty array
                     selects none. Unsupported kinds or non-array, non-null values are
                     rejected. PATCH omission leaves the selection unchanged. Responses
-                    return a JSON-encoded string or null instead of an array.
+                    return the selection the same way, as an array or null.
                 settlement_mode: { type: string, enum: [destination, per_payment, platform] }
                 default_payout:
                   oneOf:
@@ -5051,7 +5055,12 @@ paths:
                     reference is omitted, a new unique one is generated so earlier
                     destinations stay on record.
                 default_platform_fee: { type: [integer, 'null'] }
-                allowed_channels: { type: [array, 'null'], items: { type: string } }
+                allowed_channels:
+                  type: [array, 'null']
+                  minItems: 1
+                  uniqueItems: true
+                  items: { type: string, enum: [card, mobile_money, bank, ussd, bank_transfer] }
+                  description: Null allows every channel. Otherwise a non-empty list of distinct channels. An Application that only wants mobile money can say so once here. PATCH omission leaves the list unchanged.
                 statement_descriptor: { type: [string, 'null'] }
                 is_active: { type: boolean }
       responses:
@@ -5067,7 +5076,8 @@ paths:
             mode is not destination; payout_destination_required when switching to
             destination with no existing default and no default_payout, or when
             default_payout is not usable (same rules as enable); wallet_not_settleable
-            for an unsupported payout wallet.
+            for an unsupported payout wallet; invalid_allowed_channels when
+            allowed_channels is not null or a non-empty list of distinct known channels.
             invalid_buyer_email_settings has one of these messages:
             "buyer_email_mode must be off or mgpass";
             "buyer_email_kinds must be null or an array of supported email kinds";
@@ -6469,16 +6479,18 @@ components:
         settlement_mode: { type: string, enum: [destination, per_payment, platform] }
         buyer_email_mode: { type: string, enum: ['off', mgpass], default: 'off' }
         buyer_email_kinds:
-          type: [string, 'null']
+          type: [array, 'null']
           default: null
-          description: >
-            Null selects all kinds when mode is mgpass. Otherwise a JSON-encoded array
-            of PaymentEmailKind values; "[]" selects none. Enable and update requests
-            accept an array or null instead.
-          example: '["receipt","refund_completed"]'
+          items: { $ref: '#/components/schemas/PaymentEmailKind' }
+          description: Null selects all kinds when mode is mgpass. An empty array selects none.
+          example: [receipt, refund_completed]
         default_subaccount: { type: [string, 'null'] }
         default_platform_fee: { type: [integer, 'null'], description: Flat fee in minor units. }
-        allowed_channels: { type: [string, 'null'] }
+        allowed_channels:
+          type: [array, 'null']
+          items: { type: string, enum: [card, mobile_money, bank, ussd, bank_transfer] }
+          description: Null allows every channel.
+          example: [card, mobile_money]
         statement_descriptor: { type: [string, 'null'] }
         is_active: { type: integer }
         created_at: { type: integer, description: Unix seconds. }
