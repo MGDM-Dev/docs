@@ -30,8 +30,11 @@ Requires an admin bearer token with the `applications:read` scope.
     <ResponseField name="payments.buyer_email_mode" type="string">
       `off` by default, or `mgpass` when [buyer emails](/guides/one-off-payments#buyer-emails) are enabled.
     </ResponseField>
-    <ResponseField name="payments.buyer_email_kinds" type="string | null">
-      `null` enables all kinds when the mode is `mgpass`. A selection is a JSON-encoded string such as `"[\"receipt\"]"`; `"[]"` selects none. Requests to enable or update the capability accept an array instead.
+    <ResponseField name="payments.buyer_email_kinds" type="array | null">
+      `null` enables all kinds when the mode is `mgpass`. Otherwise the selected kinds, such as `["receipt"]`; `[]` selects none.
+    </ResponseField>
+    <ResponseField name="payments.allowed_channels" type="array | null">
+      `null` allows every channel. Otherwise the allowed channels, such as `["card", "mobile_money"]`.
     </ResponseField>
   </Expandable>
 </ResponseField>

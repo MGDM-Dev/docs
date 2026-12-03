@@ -74,8 +74,8 @@ Requires an admin bearer token.
   Flat fee in minor units retained on each split payment, when the charge does not specify one.
 </ParamField>
 
-<ParamField body="allowed_channels" type="array">
-  Null means all. An Application that only wants mobile money can say so once here.
+<ParamField body="allowed_channels" type="array | null">
+  `null` (the default) allows every channel. Otherwise a non-empty list of distinct channels from `card`, `mobile_money`, `bank`, `ussd`, `bank_transfer`. An Application that only wants mobile money can say so once here. A charge that names a channel outside the list is refused with `403 channel_not_allowed`.
 </ParamField>
 
 <ParamField body="statement_descriptor" type="string">
@@ -90,10 +90,9 @@ Requires an admin bearer token.
   `off` or `mgpass`. Defaults to `off`.
 </ResponseField>
 
-<ResponseField name="buyer_email_kinds" type="string | null">
-  `null` means all kinds. A selection is returned as a JSON-encoded string, such as
-  `"[\"receipt\",\"refund_completed\"]"`, even though the request accepts an array.
-  `"[]"` selects none.
+<ResponseField name="buyer_email_kinds" type="array | null">
+  `null` means all kinds. Otherwise the selected kinds, such as `["receipt", "refund_completed"]`.
+  `[]` selects none.
 </ResponseField>
 
 <ResponseField name="application_id" type="string" />
@@ -106,7 +105,9 @@ Requires an admin bearer token.
 
 <ResponseField name="default_platform_fee" type="integer" />
 
-<ResponseField name="allowed_channels" type="string" />
+<ResponseField name="allowed_channels" type="array | null">
+  `null` allows every channel. Otherwise the allowed channels, such as `["card", "mobile_money"]`.
+</ResponseField>
 
 <ResponseField name="statement_descriptor" type="string" />
 
@@ -132,6 +133,7 @@ Requires an admin bearer token.
 |--------|------|------|
 | 400 | `settlement_mode_required` | Absent, or not one of the three values. |
 | 400 | `payout_destination_required` | `destination` was chosen without a usable `default_payout`: `business_name`, `settlement_bank` or `account_number` missing or blank, `destination_type` not `bank` or `mobile_money`, `subaccount_percentage` outside 0–100, or a `reference` that is empty or already used by this Application. |
+| 400 | `invalid_allowed_channels` | `allowed_channels` is not `null` or a non-empty list of distinct known channels. The message lists them. |
 | 400 | `wallet_not_settleable` | An AirtelTigo wallet was given as the payout destination. It can be charged, not settled to. |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_mode must be off or mgpass` |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_kinds must be null or an array of supported email kinds` |
