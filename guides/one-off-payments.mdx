@@ -1,5 +1,5 @@
 ---
-title: "One-off Payments"
+title: "One-off payments"
 description: "Charging an arbitrary amount for a ticket, an order or a top-up."
 ---
 
@@ -48,9 +48,12 @@ curl -X POST "https://auth.mgpass.net/v1/payments" \
 ```json
 {
   "payment_id": "pay_01HXR3M4K2",
+  "receipt_url": "https://auth.mgpass.net/r/8f34a2d0b16c49e5907a6c83d251ef04",
   "reference": "acme-ORD-4821",
   "status": "pending",
-  "amount": 46000,
+  "notified_at": null,
+  "notified_via": null,
+  "amount": 46000, // GHS 460.00 in pesewas
   "currency": "GHS",
   "channel": "mobile_money",
   "display_text": "Approve the prompt on your phone to complete payment.",
@@ -86,6 +89,105 @@ curl -X POST "https://auth.mgpass.net/v1/payments" \
     "callback_url": "https://acme.com/orders/4822/return"
   }'
 ```
+
+## Buyer receipts
+
+Every payment response includes a non-null `receipt_url`, including creation replays,
+list items, lookups by ID or reference, and cancel or accept responses that return a
+payment. This link has the form `https://auth.mgpass.net/r/<token>`. The buyer can open
+it without signing in, whether or not you enable [buyer emails](#buyer-emails).
+
+The page reads the current payment state each time it opens. Reopening it reflects
+a late success, cancellation or refund. It shows:
+
+- Your Application's name, the charged amount and currency, and the payment reference.
+- A status of **Pending**, **Not paid**, **Paid**, **Partly refunded** or **Refunded**. Only completed refunds count towards the refunded amount. A cancelled, unpaid payment shows **Not paid**.
+- A timeline of payment, refund-start and refund-completion amounts and times, where available.
+- The buyer's email with only its first character and domain visible. Guest placeholder addresses are omitted.
+- Your valid `support_email`, when available, so the buyer can ask for help.
+
+The link uses an unguessable, random 128-bit token and has no expiry. Anyone holding
+the link can view the receipt, so share it with the buyer as you would an order receipt.
+The page sends `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` to prevent
+caching and instruct search engines not to index it. Sandbox receipts show
+**Sandbox payment · No real money moved.**
+
+Refund objects also include `receipt_url`, pointing to the original payment's receipt.
+Refund creation and retry responses include a non-null URL. In `GET /v1/refunds/{id}`,
+it is `null` only if the original payment cannot be found. Live
+[payment and refund webhook payloads](/guides/webhooks#payment-events) include a
+non-null URL. The `auto_refund` summary on a payment contains only `refund_id` and
+`status`; use the payment's own `receipt_url`.
+
+<Tip>
+  Link to `receipt_url` from your order page or your own receipt emails instead of
+  copying payment state into a separate receipt. The link continues to show the
+  current state when the buyer returns to it.
+</Tip>
+
+Opening this page does not reconcile the payment with the payment provider. Use an
+[authenticated payment lookup](/api-reference/payments/get-payment) for reconciliation.
+Receipt views and buyer emails do **not** start or shorten the
+[acceptance window](#acceptance-window).
+
+## Buyer emails
+
+mgPass can email the buyer directly about a one-off payment. Buyer emails are **off
+by default** for every Application, including existing and sandbox Applications.
+The setting lives on the Payments capability, which only mgPass administrators can
+change, so ask mgPass to turn it on for your Application. The administrator sends these
+settings to [update the Payments capability](/api-reference/applications/update-payments-capability):
+
+```json
+{
+  "buyer_email_mode": "mgpass",
+  "buyer_email_kinds": null
+}
+```
+
+`buyer_email_mode` accepts `off` or `mgpass`. `buyer_email_kinds` defaults to `null`,
+which enables all five kinds when the mode is `mgpass`. Supply an array to select
+kinds, such as `["receipt", "refund_completed"]`. An empty array enables none.
+Capability responses return that selection as a JSON-encoded string or `null`.
+
+Before setting the mode to `mgpass`, set a valid bare email address on the
+Application's [`support_email`](/api-reference/applications/update-application).
+mgPass uses it as the Reply-To. The sender appears as **Application name via mgPass**
+from `receipts@mgpass.net`. The display name is sanitised and shortened if necessary.
+
+| Kind | When mgPass queues it |
+|---|---|
+| `receipt` | An uncancelled payment succeeds without previously being `failed` or `abandoned`, or you successfully accept a late success after cancellation. |
+| `late_success` | An uncancelled payment moves from `failed` or `abandoned` to `succeeded`. It replaces the ordinary receipt for that transition. |
+| `cancel_refund` | An automatic refund for an unaccepted, cancelled payment is created. Claiming the refund alone does not queue an email; if creation cannot complete, no email is queued until creation succeeds. |
+| `refund_started` | An Application-initiated refund is created with status `pending`. Automatic refunds use `cancel_refund` instead. |
+| `refund_completed` | A refund reaches `processed`, including an automatic refund. |
+
+The `late_success` email can flag a possible duplicate: another successful or refunded
+payment to the same Application, for the same amount and currency, with the same email
+or phone, paid within 24 hours either side of this payment's creation. It tells the
+buyer to contact your Application if they meant to pay only once.
+
+No buyer email is sent for a failed or abandoned payment. A failed mobile-money
+payment can still succeed later. Email delivery is also skipped when:
+
+- The buyer address is missing, malformed or a guest placeholder.
+- The address is suppressed after a bounce or complaint.
+- The Application or its Payments capability is inactive, the mode is `off`, or the kind is disabled.
+
+These settings and the address are checked again before delivery. Each payment email
+kind is sent at most once per payment; refund email kinds are sent at most once per
+refund. Every kind links to the [current receipt](#buyer-receipts).
+
+<Note>
+  Sandbox buyer emails never reach a real inbox. Enabled emails that pass the checks
+  appear in the sandbox inbox in the developer console.
+</Note>
+
+To inspect a kind with sample data without sending anything, use
+[preview buyer email](/api-reference/applications/preview-buyer-email).
+Neither sending an email nor opening its receipt link notifies your Application for
+the [acceptance window](#acceptance-window).
 
 ## Guests without an email
 
@@ -245,8 +347,9 @@ that never reached us is recovered by the act of asking. You do not opt into thi
 do not need to do anything. Poll every few minutes, not every second.
 
 <Note>
-  **Use one of these two, not the list.** `GET /v1/payments/by-reference/{reference}`
-  and `GET /v1/payments?reference=...` both reconcile a stale pending payment. Fetching
+  [Get by ID](/api-reference/payments/get-payment),
+  `GET /v1/payments/by-reference/{reference}` and `GET /v1/payments?reference=...`
+  reconcile a stale pending payment. Fetching
   the whole list and picking your payment out of it in your code does **not** — a plain
   browse stays a plain read, so a payment waiting on a confirmation that never arrived
   will read `pending` for as long as you keep looking at it that way.
@@ -282,11 +385,14 @@ for its separate shape:
   "timestamp": "2026-09-18T11:24:12.431Z",
   "data": {
     "payment_id": "pay_01HXR3M4K2",
+    "receipt_url": "https://auth.mgpass.net/r/8f34a2d0b16c49e5907a6c83d251ef04",
     "application_id": "app_acme",
     "reference": "acme-ORD-4821",
     "status": "succeeded",
     "cancelled_at": null,
     "accept_by": null,
+    "notified_at": null,
+    "notified_via": null,
     "accepted_at": null,
     "amount": 46000, // GHS 460.00 in pesewas
     "currency": "GHS",
@@ -412,8 +518,8 @@ records your decision locally; it does not stop the payment provider from collec
   <Step title="Accept a late success only if you can fulfil">
     If money arrives after cancellation, `status` becomes `succeeded` and mgPass emits
     [payment.late_success_after_cancel](/guides/webhooks#payment-events) instead of
-    `payment.succeeded`. `accept_by` is the time mgPass records the success plus
-    600 seconds. It is not based on the provider's `paid_at`.
+    `payment.succeeded`. Use the current payment's `accept_by` deadline, calculated
+    from the [acceptance window](#acceptance-window).
 
     If you can still fulfil, [accept the payment](/api-reference/payments/accept-payment)
     with `POST /v1/payments/by-reference/{reference}/accept` and no body, using the same
@@ -426,6 +532,43 @@ records your decision locally; it does not stop the payment provider from collec
     the automatic refund cannot both happen.
   </Step>
 </Steps>
+
+### Acceptance window
+
+The window starts when mgPass first tells your Application about the late success:
+
+- Your Application's webhook returns HTTP `2xx` for `payment.late_success_after_cancel`. The notification time is when mgPass receives that response. Queueing the event and failed delivery attempts do not start the window.
+- An API response authenticated with your Application's Payments capability key includes the payment. This includes lookups by ID or reference, each returned list item, creation replays, and cancellation or acceptance responses. An acceptance request records notification before attempting acceptance.
+
+The window lasts ten minutes after notification, capped at 24 hours after payment.
+The cap allows at least ten minutes from discovery, which is when mgPass records the
+late success. In Unix seconds:
+
+```text
+discovery_deadline = max(paid_at + 86400, discovery_time + 600)
+accept_by = min(discovery_deadline, notified_at + 600)
+```
+
+Before notification, `accept_by` is `discovery_deadline`. A late notification can leave
+less than ten minutes. For example, if mgPass discovers a payment two days after it
+was paid, the initial deadline is ten minutes after discovery. Reading it thirty
+seconds later records notification and leaves that deadline unchanged.
+
+Payment responses expose `notified_at` (Unix seconds or `null`) and `notified_via`
+(`webhook`, `api` or `null`) for the first recorded notification. Later reads, retries
+and other channels cannot extend the deadline or replace that notification. Expired,
+accepted or refund-claimed payments are not reopened.
+
+The late-success event's `accept_by` is a conservative lower bound, calculated at
+emission as the earlier of the current deadline and emission time plus 600 seconds.
+Its `notified_at` and `notified_via` are `null` because delivery has not happened yet.
+Retries can make the payload stale. [Fetch the payment](/api-reference/payments/get-payment)
+with your Application's key for its current deadline and notification fields.
+
+Opening a buyer receipt or sending any buyer email does **not** start or shorten this
+window. Only the Application notifications above affect it.
+
+### Automatic refunds
 
 If you cannot fulfil, leave the payment unaccepted. After `accept_by`, mgPass schedules
 an automatic refund on its next eligible sweep. The sweep runs every 15 minutes when

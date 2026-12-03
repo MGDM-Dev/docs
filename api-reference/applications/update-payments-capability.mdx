@@ -1,10 +1,10 @@
 ---
 title: "Update payments capability"
-description: "Change settlement mode, channels or the default platform fee."
+description: "Change settlement, channels, fees or opt-in buyer emails."
 api: "PATCH /api/applications/{id}/capabilities/payments"
 ---
 
-Changes how an existing Payments capability behaves. Only the fields you send are changed.
+Changes how an [Application’s](/guides/applications) existing Payments capability behaves. Only the fields you send are changed.
 
 Requires an admin bearer token.
 
@@ -17,6 +17,18 @@ Requires an admin bearer token.
 <ParamField path="id" type="string" required />
 
 ## Body
+
+<ParamField body="buyer_email_mode" type="string">
+  `off` disables [buyer emails](/guides/one-off-payments#buyer-emails). `mgpass` opts in.
+  The initial default is `off`; omission leaves it unchanged. Setting `mgpass` requires a valid
+  bare email address on the Application's `support_email`, used as Reply-To.
+</ParamField>
+
+<ParamField body="buyer_email_kinds" type="array | null">
+  Omit to keep the current selection. Set `null` for all kinds when the mode is `mgpass`; this is the initial default. Otherwise, select
+  from `receipt`, `late_success`, `cancel_refund`, `refund_started` and `refund_completed`.
+  An empty array selects none. Unsupported values and non-array, non-null values are rejected.
+</ParamField>
 
 <ParamField body="settlement_mode" type="string">
   One of `destination`, `per_payment`, `platform`.
@@ -32,7 +44,17 @@ Requires an admin bearer token.
 
 ## Response
 
-The updated capability.
+The updated capability, with the same [fields as enable](/api-reference/applications/enable-payments-capability#response), except the one-time `api_key` and `notice`.
+
+<ResponseField name="buyer_email_mode" type="string">
+  `off` or `mgpass`. Defaults to `off`.
+</ResponseField>
+
+<ResponseField name="buyer_email_kinds" type="string | null">
+  `null` means all kinds. A selection is returned as a JSON-encoded string, such as
+  `"[\"receipt\",\"refund_completed\"]"`, even though the request accepts an array.
+  `"[]"` selects none.
+</ResponseField>
 
 ## Errors
 
@@ -40,38 +62,33 @@ The updated capability.
 |--------|------|------|
 | 400 | `no_fields` | No updatable fields were sent. |
 | 400 | `payout_destination_required` | Switching to `destination` with none available. |
+| 400 | `invalid_buyer_email_settings` | `buyer_email_mode must be off or mgpass` |
+| 400 | `invalid_buyer_email_settings` | `buyer_email_kinds must be null or an array of supported email kinds` |
+| 400 | `invalid_buyer_email_settings` | `A valid application support_email is required for buyer emails` |
 | 401 | `unauthorized` | Missing or invalid admin token. |
 | 404 | `not_found` | Payments capability not enabled for this Application. |
+
+Set the Application’s [`support_email`](/api-reference/applications/update-application) to a valid mailbox before running this example. Use [preview buyer email](/api-reference/applications/preview-buyer-email) to inspect a kind without sending it.
 
 <CodeGroup>
 
 ```bash curl
-curl -X PATCH "https://auth.mgpass.net/api/applications/usr_abc123/capabilities/payments" \
+curl -X PATCH "https://auth.mgpass.net/api/applications/app_acme/capabilities/payments" \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-  "settlement_mode": "destination",
-  "default_platform_fee": 123,
-  "allowed_channels": [
-    "<string>"
-  ],
-  "statement_descriptor": "<string>",
-  "is_active": true
-}'
+    "buyer_email_mode": "mgpass",
+    "buyer_email_kinds": ["receipt", "refund_completed"]
+  }'
 ```
 
 ```typescript TypeScript
-const res = await fetch("https://auth.mgpass.net/api/applications/usr_abc123/capabilities/payments", {
+const res = await fetch("https://auth.mgpass.net/api/applications/app_acme/capabilities/payments", {
   method: "PATCH",
   headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
   body: JSON.stringify({
-    "settlement_mode": "destination",
-    "default_platform_fee": 123,
-    "allowed_channels": [
-      "<string>"
-    ],
-    "statement_descriptor": "<string>",
-    "is_active": true
+    buyer_email_mode: "mgpass",
+    buyer_email_kinds: ["receipt", "refund_completed"],
   }),
 });
 const data = await res.json();

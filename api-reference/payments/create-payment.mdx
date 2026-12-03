@@ -1,12 +1,12 @@
 ---
-title: "Create Payment"
+title: "Create payment"
 description: "Charge an arbitrary amount by card, mobile money or bank."
 api: "POST /v1/payments"
 ---
 
 Starts a single charge for an amount you decide. Nothing is derived from a plan — the amount you send is the amount charged, stored exactly as received and never recomputed.
 
-Requires the `X-API-Key` header with a Payments capability key. See [One-off payments](/guides/one-off-payments) for the full flow.
+Requires the `X-API-Key` header with your [Application’s](/guides/applications) Payments capability key. See [One-off payments](/guides/one-off-payments) for the full flow.
 
 <Warning>
   Do not fulfil on this response. A charge is `pending` until the buyer completes it — confirm it first (see [Confirming a payment](/guides/one-off-payments#confirming-a-payment)), and dedupe webhook handling on `payment_id` because delivery is at-least-once.
@@ -93,9 +93,21 @@ Omitting `channel` is the right default for most integrations. Send one only whe
 
 ## Response
 
-Each payment also includes `provider_status`, `provider_status_at`, `cancelled_at`, `accept_by`, `accepted_at` and `auto_refund`. See the [complete payment fields](/api-reference/payments/get-payment-by-reference#response).
+Each payment also includes `provider_status`, `provider_status_at`, `cancelled_at`, `accept_by`, `accepted_at` and `auto_refund`. Responses that include a late success after cancellation record your Application’s first [notification](/guides/one-off-payments#acceptance-window), including creation replays. See the [complete payment fields](/api-reference/payments/get-payment-by-reference#response).
 
 <ResponseField name="payment_id" type="string" />
+
+<ResponseField name="receipt_url" type="string">
+  Non-null link to the [buyer's current receipt](/guides/one-off-payments#buyer-receipts). Opens without sign-in and does not start or shorten the acceptance window.
+</ResponseField>
+
+<ResponseField name="notified_at" type="integer | null">
+  Unix seconds when mgPass first recorded notification of a late success after cancellation to your Application. `null` before notification is recorded or when no acceptance window applies.
+</ResponseField>
+
+<ResponseField name="notified_via" type="string | null">
+  `webhook` for a successful delivery to your Application's webhook, `api` for a response using its Payments capability key, or `null`. Later notifications do not replace the first.
+</ResponseField>
 
 <ResponseField name="reference" type="string">
   Your own order id, as you sent it.

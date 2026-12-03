@@ -1,12 +1,12 @@
 ---
-title: "List Payments"
+title: "List payments"
 description: "Your Application's payments, newest first."
 api: "GET /v1/payments"
 ---
 
 Your Application's payments, newest first.
 
-Requires the `X-API-Key` header with a Payments capability key.
+Requires the `X-API-Key` header with your [Application’s](/guides/applications) Payments capability key.
 
 ## Query parameters
 
@@ -28,13 +28,25 @@ Requires the `X-API-Key` header with a Payments capability key.
 
 ## Response
 
-Each payment also includes `provider_status`, `provider_status_at`, `cancelled_at`, `accept_by`, `accepted_at` and `auto_refund`. See the [complete payment fields](/api-reference/payments/get-payment-by-reference#response).
+Each payment also includes `provider_status`, `provider_status_at`, `cancelled_at`, `accept_by`, `accepted_at` and `auto_refund`. Responses that include a late success after cancellation record your Application’s first [notification](/guides/one-off-payments#acceptance-window), including each returned list item. See the [complete payment fields](/api-reference/payments/get-payment-by-reference#response).
 
 <ResponseField name="results" type="array">
   
 
   <Expandable title="result">
     <ResponseField name="payment_id" type="string" />
+
+    <ResponseField name="receipt_url" type="string">
+      Non-null link to the [buyer's current receipt](/guides/one-off-payments#buyer-receipts). Opens without sign-in and does not start or shorten the acceptance window.
+    </ResponseField>
+
+    <ResponseField name="notified_at" type="integer | null">
+      Unix seconds when mgPass first recorded notification of a late success after cancellation to your Application. `null` before notification is recorded or when no acceptance window applies.
+    </ResponseField>
+
+    <ResponseField name="notified_via" type="string | null">
+      `webhook` for a successful delivery to your Application's webhook, `api` for a response using its Payments capability key, or `null`. Later notifications do not replace the first.
+    </ResponseField>
 
     <ResponseField name="reference" type="string">
       Your own order id, as you sent it.
@@ -120,7 +132,7 @@ Each payment also includes `provider_status`, `provider_status_at`, `cancelled_a
 |--------|------|------|
 | 400 | `unknown_parameter` | A query parameter this endpoint does not recognise. The message names it. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
-| 429 | `rate_limit_exceeded` | More than 600 reads in the current minute. |
+| 429 | `rate_limit_exceeded` | More than 120 list requests from your Application in the current minute. |
 
 <Warning>
   **Unrecognised query parameters are refused, not ignored.** Supported: `page`, `limit`, `status`, `reference`. Anything else is a `400` naming the offender.

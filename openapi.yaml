@@ -1213,6 +1213,7 @@ paths:
     get:
       operationId: getApplication
       tags: [Applications]
+      security: [{ adminBearer: [] }]
       summary: Get an application (spine + attached capabilities)
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
@@ -1221,7 +1222,33 @@ paths:
           description: Application.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Application' }
+              schema:
+                type: object
+                properties:
+                  application: { $ref: '#/components/schemas/Application' }
+                  capabilities:
+                    type: object
+                    properties:
+                      oauth:
+                        anyOf:
+                          - $ref: '#/components/schemas/ApplicationOAuthCapability'
+                          - { type: 'null' }
+                      rewards:
+                        anyOf:
+                          - $ref: '#/components/schemas/ApplicationRewardsCapability'
+                          - { type: 'null' }
+                      subscriptions:
+                        anyOf:
+                          - $ref: '#/components/schemas/ApplicationSubscriptionsCapability'
+                          - { type: 'null' }
+                      payments:
+                        anyOf:
+                          - $ref: '#/components/schemas/ApplicationPaymentsCapability'
+                          - { type: 'null' }
+                      saml: { type: [object, 'null'] }
+                  webhooks_count: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 'not_found — Application not found.' }
     patch:
       operationId: updateApplication
       tags: [Applications]
@@ -4305,7 +4332,10 @@ paths:
       tags: [Payments]
       security: [{ tenantApiKey: [] }]
       summary: List payments
-      description: Your Application's payments, newest first.
+      description: >
+        Your Application's payments, newest first. Each returned late success after
+        cancellation records the first Application notification and includes the current
+        accept_by, notified_at, notified_via and receipt_url.
       parameters:
         - { name: page, in: query, schema: { type: integer, default: 1 } }
         - name: limit
@@ -4341,13 +4371,47 @@ paths:
             one that works.
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /v1/payments/{payment_id}:
+    get:
+      operationId: getOneOffPayment
+      tags: [Payments]
+      security: [{ tenantApiKey: [] }]
+      summary: Get a payment by ID
+      description: >
+        Look up a payment using its mgPass payment ID. Reconciles eligible payments before
+        responding; if verification cannot complete, returns the last known state.
+        A response containing a late success after cancellation records the first
+        Application notification and returns the current accept_by deadline.
+        Limited to 600 requests per payment ID per minute, with a shared ceiling of
+        12,000 requests per Application per minute across lookups by ID and reference.
+        Wait for Retry-After seconds after a 429.
+      parameters:
+        - { name: payment_id, in: path, required: true, schema: { type: string }, example: pay_01HXR3M4K2 }
+      responses:
+        '200':
+          description: The payment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OneOffPayment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: No payment with that ID for this Application.
+        '429': { $ref: '#/components/responses/PaymentPollRateLimited' }
+
   /v1/payments/by-reference/{reference}:
     get:
       operationId: getOneOffPaymentByReference
       tags: [Payments]
       security: [{ tenantApiKey: [] }]
       summary: Get a payment by your own reference
-      description: For recovering from a lost response without retrying blind.
+      description: >
+        Look up a payment using your own reference. Reconciles eligible payments before
+        responding; if verification cannot complete, returns the last known state.
+        A response containing a late success after cancellation records the first
+        Application notification and returns the current accept_by deadline.
+        Limited to 600 requests per reference per minute, with a shared ceiling of
+        12,000 requests per Application per minute across lookups by ID and reference.
+        Wait for Retry-After seconds after a 429.
       parameters:
         - { name: reference, in: path, required: true, schema: { type: string }, example: acme-ORD-4821 }
       responses:
@@ -4359,6 +4423,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404':
           description: No payment with that reference for this Application.
+        '429': { $ref: '#/components/responses/PaymentPollRateLimited' }
 
   /v1/payments/by-reference/{reference}/cancel:
     post:
@@ -4456,8 +4521,13 @@ paths:
       description: >
         Keep a late success when you can still fulfil the order. Send no body. Also
         available as POST /v1/payments/{payment_id}/accept. The payment must have
-        succeeded after cancellation. Accept no later than accept_by, which is 600
-        seconds after mgPass records success, provided no refund record exists and
+        succeeded after cancellation. Accept no later than the current accept_by.
+        discovery_deadline = max(paid_at + 86400, discovery_time + 600), where discovery_time
+        is when mgPass records the late success. Before notification, accept_by is that
+        discovery deadline; after the first Application notification,
+        accept_by = min(discovery_deadline, notified_at + 600). This request records
+        notification before attempting acceptance. Buyer emails and receipt views do
+        not affect the window. Acceptance requires that no refund record exists and
         the automatic refund has not been claimed. Acceptance and the automatic
         refund cannot both happen. Fulfil only after acceptance succeeds.
       parameters:
@@ -4805,6 +4875,41 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { description: '`provider_error` — the provider could not be reached.' }
 
+  /api/applications/{id}/payments/buyer-emails/preview:
+    get:
+      operationId: previewBuyerEmail
+      tags: [Applications]
+      security: [{ adminBearer: [] }]
+      summary: Preview buyer email
+      description: >
+        Renders a buyer payment email with the Application's name, branding and support
+        contact and sample payment and refund data. Contains no real buyer data and never
+        queues or sends an email. The Application must exist; its Payments capability
+        and buyer emails do not need to be enabled. The receipt link ends in /r/sample
+        and is a preview placeholder.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: app_acme }
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/PaymentEmailKind' }
+      responses:
+        '200':
+          description: Rendered sample email.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subject, text, html]
+                properties:
+                  subject: { type: string, description: Email subject. }
+                  text: { type: string, description: Plain-text email body. }
+                  html: { type: string, description: Complete HTML email document. }
+        '400':
+          description: 'invalid_kind — Choose a supported buyer email kind. Returned for a missing or unsupported kind.'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 'not_found — Application not found.' }
+
   /api/applications/{id}/capabilities/payments:
     post:
       operationId: enablePaymentsCapability
@@ -4831,6 +4936,24 @@ paths:
               type: object
               required: [settlement_mode]
               properties:
+                buyer_email_mode:
+                  type: string
+                  enum: ['off', mgpass]
+                  default: 'off'
+                  description: >
+                    Buyer emails are off by default for new and existing Applications.
+                    Setting mgpass requires a valid bare mailbox in the Application's
+                    support_email, used as Reply-To. Sender is Application name via mgPass
+                    from receipts@mgpass.net.
+                buyer_email_kinds:
+                  type: [array, 'null']
+                  default: null
+                  items: { $ref: '#/components/schemas/PaymentEmailKind' }
+                  description: >
+                    Null selects all five kinds when the mode is mgpass; an empty array
+                    selects none. Unsupported kinds or non-array, non-null values are
+                    rejected. Responses
+                    return a JSON-encoded string or null instead of an array.
                 settlement_mode:
                   type: string
                   enum: [destination, per_payment, platform]
@@ -4864,20 +4987,21 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  application_id: { type: string }
-                  settlement_mode: { type: string, enum: [destination, per_payment, platform] }
-                  default_subaccount: { type: [string, 'null'] }
-                  default_platform_fee: { type: [integer, 'null'] }
-                  allowed_channels: { type: [string, 'null'] }
-                  statement_descriptor: { type: [string, 'null'] }
-                  is_active: { type: integer }
-                  created_at: { type: integer }
-                  api_key: { type: string, description: Returned once. Store it now — it cannot be retrieved later. }
-                  notice: { type: [string, 'null'] }
+                allOf:
+                  - $ref: '#/components/schemas/ApplicationPaymentsCapability'
+                  - type: object
+                    properties:
+                      api_key: { type: string, description: Returned once. Store it now; it cannot be retrieved later. }
+                      notice: { type: string, description: Settlement notice when applicable. }
         '400':
-          description: '`settlement_mode_required` when absent or invalid, `payout_destination_required` when `destination` is chosen without one, `wallet_not_settleable` for an AirtelTigo payout wallet.'
+          description: >
+            settlement_mode_required when absent or invalid, payout_destination_required
+            when destination is chosen without one, wallet_not_settleable for an unsupported
+            payout wallet.
+            invalid_buyer_email_settings has one of these messages:
+            "buyer_email_mode must be off or mgpass";
+            "buyer_email_kinds must be null or an array of supported email kinds";
+            "A valid application support_email is required for buyer emails".
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { description: No Application with that id. }
         '409': { description: '`capability_exists` — already enabled. Use PATCH.' }
@@ -4900,14 +5024,40 @@ paths:
             schema:
               type: object
               properties:
+                buyer_email_mode:
+                  type: string
+                  enum: ['off', mgpass]
+                  description: >
+                    Buyer emails are off by default for new and existing Applications.
+                    Setting mgpass requires a valid bare mailbox in the Application's
+                    support_email, used as Reply-To. Sender is Application name via mgPass
+                    from receipts@mgpass.net. PATCH omission leaves the mode unchanged.
+                buyer_email_kinds:
+                  type: [array, 'null']
+                  items: { $ref: '#/components/schemas/PaymentEmailKind' }
+                  description: >
+                    The initial default is null. Null selects all five kinds when the mode is mgpass; an empty array
+                    selects none. Unsupported kinds or non-array, non-null values are
+                    rejected. PATCH omission leaves the selection unchanged. Responses
+                    return a JSON-encoded string or null instead of an array.
                 settlement_mode: { type: string, enum: [destination, per_payment, platform] }
                 default_platform_fee: { type: [integer, 'null'] }
                 allowed_channels: { type: [array, 'null'], items: { type: string } }
                 statement_descriptor: { type: [string, 'null'] }
                 is_active: { type: boolean }
       responses:
-        '200': { description: The updated capability. }
-        '400': { description: '`no_fields` or `payout_destination_required`.' }
+        '200':
+          description: The updated capability. No one-time API key is returned.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationPaymentsCapability' }
+        '400':
+          description: >
+            no_fields or payout_destination_required.
+            invalid_buyer_email_settings has one of these messages:
+            "buyer_email_mode must be off or mgpass";
+            "buyer_email_kinds must be null or an array of supported email kinds";
+            "A valid application support_email is required for buyer emails".
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { description: Capability not enabled for this Application. }
     delete:
@@ -4978,6 +5128,25 @@ components:
       description: 'HTTP Basic — confidential OAuth client (client_id : client_secret).'
 
   responses:
+    PaymentPollRateLimited:
+      description: >
+        rate_limit_exceeded — the 600/minute resource limit or shared 12,000/minute
+        Application polling ceiling was reached. Wait for Retry-After seconds.
+      headers:
+        Retry-After: { schema: { type: integer }, description: Seconds until the current rate-limit window ends. }
+        X-RateLimit-Limit: { schema: { type: integer }, description: The limiting allowance. }
+        X-RateLimit-Remaining: { schema: { type: integer, const: 0 } }
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  code: { type: string, const: rate_limit_exceeded }
+                  message: { type: string }
+
     Error:
       description: Standard error envelope.
       content:
@@ -6238,11 +6407,138 @@ components:
         name: { type: string, example: 'orders:read' }
         description: { type: [string, 'null'] }
 
+    PaymentEmailKind:
+      type: string
+      enum: [receipt, late_success, cancel_refund, refund_started, refund_completed]
+      description: >
+        receipt is queued when an uncancelled payment succeeds without a prior failed or
+        abandoned status, or when a cancelled late success is accepted. late_success is
+        queued when an uncancelled failed or abandoned payment succeeds. cancel_refund is
+        queued only when the automatic refund is created. refund_started is queued when
+        an Application-initiated refund is created pending. refund_completed is queued
+        when a refund reaches processed. Failed and abandoned payments trigger no buyer email.
+
+    ApplicationPaymentsCapability:
+      type: object
+      description: >
+        Payments capability response. Buyer emails require an active Application and
+        Payments capability, mode mgpass, an enabled kind and a usable buyer address.
+        Missing, malformed, guest placeholder and suppressed addresses are skipped.
+        Settings are checked again before delivery. Sandbox emails appear only in the
+        sandbox inbox and never reach a real inbox.
+      required: [buyer_email_mode, buyer_email_kinds]
+      properties:
+        application_id: { type: string }
+        settlement_mode: { type: string, enum: [destination, per_payment, platform] }
+        buyer_email_mode: { type: string, enum: ['off', mgpass], default: 'off' }
+        buyer_email_kinds:
+          type: [string, 'null']
+          default: null
+          description: >
+            Null selects all kinds when mode is mgpass. Otherwise a JSON-encoded array
+            of PaymentEmailKind values; "[]" selects none. Enable and update requests
+            accept an array or null instead.
+          example: '["receipt","refund_completed"]'
+        default_subaccount: { type: [string, 'null'] }
+        default_platform_fee: { type: [integer, 'null'], description: Flat fee in minor units. }
+        allowed_channels: { type: [string, 'null'] }
+        statement_descriptor: { type: [string, 'null'] }
+        is_active: { type: integer }
+        created_at: { type: integer, description: Unix seconds. }
+        updated_at: { type: integer, description: Unix seconds. }
+
+    OneOffRefund:
+      type: object
+      description: A one-off payment refund response, distinct from a subscription refund.
+      required: [receipt_url, id, payment_reference, amount_pesewas, currency, status, created_at, updated_at]
+      properties:
+        receipt_url:
+          type: [string, 'null']
+          format: uri
+          description: >
+            The original payment's current buyer receipt. Non-null on refund creation
+            and retry responses. GET /v1/refunds/{id} returns null only if the original
+            payment cannot be found.
+        id: { type: string }
+        payment_reference: { type: string }
+        amount_pesewas: { type: integer, description: 'Refund amount in minor units of currency; the field name is unchanged for every currency.' }
+        currency: { type: string }
+        status: { type: string, enum: [pending, processing, needs_attention, processed, failed] }
+        failure_reason: { type: string, description: Present only when a failure reason is available. }
+        created_at: { type: integer, description: Unix seconds. }
+        updated_at: { type: integer, description: Unix seconds. }
+
+    PaymentEventData:
+      type: object
+      description: >
+        The data payload for payment.succeeded, payment.failed, payment.abandoned and
+        payment.late_success_after_cancel. Every listed field except cancelled is
+        present; inapplicable values are null. Receipt URLs are non-null even for
+        failed payments, which do not trigger buyer emails.
+      required: [payment_id, receipt_url, application_id, reference, status, cancelled_at, accept_by, notified_at, notified_via, accepted_at, amount, currency, channel, provider_reference, failure_reason, paid_at, settled_amount, platform_fee, split_subaccount, user_id, metadata]
+      properties:
+        payment_id: { $ref: '#/components/schemas/OneOffPayment/properties/payment_id' }
+        receipt_url: { $ref: '#/components/schemas/OneOffPayment/properties/receipt_url' }
+        application_id: { type: string }
+        reference: { type: string }
+        status: { $ref: '#/components/schemas/OneOffPayment/properties/status' }
+        cancelled_at: { type: [integer, 'null'] }
+        accept_by:
+          type: [integer, 'null']
+          description: >
+            For payment.late_success_after_cancel, a conservative lower bound calculated
+            as min(current payment accept_by, emission time + 600). Retries can make it
+            stale; fetch the payment for the current deadline. Otherwise the payment's
+            accept_by, or null.
+        notified_at:
+          type: [integer, 'null']
+          description: First recorded Application notification in Unix seconds, or null. Always null in payment.late_success_after_cancel because it is built before delivery.
+        notified_via:
+          type: [string, 'null']
+          enum: [webhook, api, null]
+          description: First recorded Application notification channel, or null. Always null in payment.late_success_after_cancel.
+        accepted_at: { type: [integer, 'null'] }
+        amount: { type: integer, description: Payment amount in minor units of currency. }
+        currency: { type: string }
+        channel: { $ref: '#/components/schemas/OneOffPayment/properties/channel' }
+        provider_reference: { type: [string, 'null'] }
+        failure_reason: { type: [string, 'null'] }
+        paid_at: { type: [integer, 'null'] }
+        settled_amount: { type: [integer, 'null'], description: Amount settled in minor units of currency. }
+        platform_fee: { type: [integer, 'null'], description: Fee retained in minor units of currency. }
+        split_subaccount: { type: [string, 'null'] }
+        user_id: { type: [string, 'null'] }
+        metadata: { type: [object, 'null'], additionalProperties: true }
+        cancelled: { type: boolean, const: true, description: Present on cancellation-triggered payment.abandoned. }
+
+    PaymentRefundEventData:
+      type: object
+      description: The data payload for payment.refund_updated. Live events always include a non-null receipt URL.
+      required: [receipt_url, refund_id, payment_id, payment_reference, amount_pesewas, currency, status, failure_reason, automatic]
+      properties:
+        receipt_url: { $ref: '#/components/schemas/OneOffPayment/properties/receipt_url' }
+        refund_id: { type: string }
+        payment_id: { type: string }
+        payment_reference: { type: string }
+        amount_pesewas: { $ref: '#/components/schemas/OneOffRefund/properties/amount_pesewas' }
+        currency: { type: string }
+        status: { $ref: '#/components/schemas/OneOffRefund/properties/status' }
+        failure_reason: { type: [string, 'null'] }
+        automatic: { type: boolean, description: 'True when the refund uses the reserved mgp-auto-cancel: idempotency-key prefix.' }
+
     OneOffPayment:
       type: object
       description: A one-off charge, distinct from a subscription payment. Money is in minor units throughout.
+      required: [receipt_url, notified_at, notified_via]
       properties:
         payment_id: { type: string, example: pay_01HXR3M4K2 }
+        receipt_url:
+          type: string
+          format: uri
+          description: >
+            Non-null link to the buyer's current receipt at https://auth.mgpass.net/r/<token>.
+            No sign-in or expiry. Opening it does not start or shorten the acceptance window.
+          example: https://auth.mgpass.net/r/8f34a2d0b16c49e5907a6c83d251ef04
         reference:
           type: string
           description: Your own order id, as you sent it.
@@ -6274,9 +6570,27 @@ components:
         accept_by:
           type: [integer, 'null']
           description: >
-            Acceptance deadline in unix seconds, or null. Set to the time mgPass
-            records success after cancellation plus 600 seconds, not paid_at plus
-            600 seconds.
+            Acceptance deadline in Unix seconds, or null when no window has been set.
+            discovery_deadline = max(paid_at + 86400, discovery_time + 600), where discovery_time
+            is when mgPass records the late success. Before notification, accept_by is
+            discovery_deadline. On the first Application notification,
+            accept_by = min(discovery_deadline, notified_at + 600). A late notification
+            can leave less than ten minutes. Notification is a successful HTTP 2xx delivery
+            of payment.late_success_after_cancel to that Application's webhook (at response
+            time), or a payment response authenticated with its Payments capability key,
+            including each list item, creation replays, cancellation and acceptance.
+            Later notifications never extend the deadline or reopen expired, accepted or
+            refund-claimed payments. Receipt views and buyer emails do not affect it.
+        notified_at:
+          type: [integer, 'null']
+          description: >
+            Unix seconds when the first Application notification of a late success after
+            cancellation was recorded. Null before notification is recorded or when no
+            acceptance window applies.
+        notified_via:
+          type: [string, 'null']
+          enum: [webhook, api, null]
+          description: The first recorded Application notification channel; later notifications do not replace it.
         accepted_at:
           type: [integer, 'null']
           description: Unix seconds when the late success was accepted, or null.
