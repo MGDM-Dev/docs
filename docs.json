@@ -195,6 +195,7 @@
               "api-reference/applications/disable-rewards-capability",
               "api-reference/applications/enable-payments-capability",
               "api-reference/applications/update-payments-capability",
+              "api-reference/applications/preview-buyer-email",
               "api-reference/applications/disable-payments-capability",
               "api-reference/applications/rotate-payments-key",
               "api-reference/applications/enable-subscriptions-capability",
@@ -233,6 +234,7 @@
             "group": "Payments",
             "pages": [
               "api-reference/payments/create-payment",
+              "api-reference/payments/get-payment",
               "api-reference/payments/get-payment-by-reference",
               "api-reference/payments/cancel-payment",
               "api-reference/payments/accept-payment",

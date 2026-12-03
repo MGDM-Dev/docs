@@ -1,10 +1,10 @@
 ---
 title: "Enable payments capability"
-description: "Add one-off payments to an application, choose how it settles, and issue its api_key."
+description: "Add one-off payments to an Application and configure settlement and buyer emails."
 api: "POST /api/applications/{id}/capabilities/payments"
 ---
 
-Adds one-off payments to an Application and issues its API key. The Application can then charge arbitrary amounts through [`POST /v1/payments`](/api-reference/payments/create-payment).
+Adds one-off payments to an [Application](/guides/applications) and issues its API key. The Application can then charge arbitrary amounts through [`POST /v1/payments`](/api-reference/payments/create-payment).
 
 Requires an admin bearer token.
 
@@ -25,6 +25,18 @@ Requires an admin bearer token.
 <ParamField path="id" type="string" required />
 
 ## Body
+
+<ParamField body="buyer_email_mode" type="string" default="off">
+  `off` disables [buyer emails](/guides/one-off-payments#buyer-emails). `mgpass` opts in.
+  New and existing Applications default to `off`. Setting `mgpass` requires a valid
+  bare email address on the Application's `support_email`, used as Reply-To.
+</ParamField>
+
+<ParamField body="buyer_email_kinds" type="array | null">
+  Defaults to `null`, meaning all kinds when the mode is `mgpass`. Otherwise, select
+  from `receipt`, `late_success`, `cancel_refund`, `refund_started` and `refund_completed`.
+  An empty array selects none. Unsupported values and non-array, non-null values are rejected.
+</ParamField>
 
 <ParamField body="settlement_mode" type="string" required>
   `destination` — all money to one payout destination. `per_payment` — a subaccount supplied on each charge. `platform` — money stays in the platform balance; only correct when the platform is the payee. One of `destination`, `per_payment`, `platform`.
@@ -74,6 +86,16 @@ Requires an admin bearer token.
 
 ## Response
 
+<ResponseField name="buyer_email_mode" type="string">
+  `off` or `mgpass`. Defaults to `off`.
+</ResponseField>
+
+<ResponseField name="buyer_email_kinds" type="string | null">
+  `null` means all kinds. A selection is returned as a JSON-encoded string, such as
+  `"[\"receipt\",\"refund_completed\"]"`, even though the request accepts an array.
+  `"[]"` selects none.
+</ResponseField>
+
 <ResponseField name="application_id" type="string" />
 
 <ResponseField name="settlement_mode" type="string">
@@ -92,6 +114,8 @@ Requires an admin bearer token.
 
 <ResponseField name="created_at" type="integer" />
 
+<ResponseField name="updated_at" type="integer" />
+
 <ResponseField name="api_key" type="string">
   Returned once. Store it now — it cannot be retrieved later.
 </ResponseField>
@@ -109,56 +133,37 @@ Requires an admin bearer token.
 | 400 | `settlement_mode_required` | Absent, or not one of the three values. |
 | 400 | `payout_destination_required` | `destination` was chosen without a `default_payout`. |
 | 400 | `wallet_not_settleable` | An AirtelTigo wallet was given as the payout destination. It can be charged, not settled to. |
+| 400 | `invalid_buyer_email_settings` | `buyer_email_mode must be off or mgpass` |
+| 400 | `invalid_buyer_email_settings` | `buyer_email_kinds must be null or an array of supported email kinds` |
+| 400 | `invalid_buyer_email_settings` | `A valid application support_email is required for buyer emails` |
 | 401 | `unauthorized` | Missing or invalid admin token. |
 | 404 | `not_found` | No Application with that id. |
 | 409 | `capability_exists` | Already enabled — use PATCH. |
 | 502 | `provider_error` | The payment provider rejected the payout account details. |
 
+Set the Application’s [`support_email`](/api-reference/applications/update-application) to a valid mailbox before running this example. Use [preview buyer email](/api-reference/applications/preview-buyer-email) to inspect a kind without sending it.
+
 <CodeGroup>
 
 ```bash curl
-curl -X POST "https://auth.mgpass.net/api/applications/usr_abc123/capabilities/payments" \
+curl -X POST "https://auth.mgpass.net/api/applications/app_acme/capabilities/payments" \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
-  "settlement_mode": "destination",
-  "default_payout": {
-    "reference": "<string>",
-    "business_name": "<string>",
-    "destination_type": "bank",
-    "settlement_bank": "<string>",
-    "account_number": "<string>",
-    "subaccount_percentage": 1.0
-  },
-  "default_platform_fee": 123,
-  "allowed_channels": [
-    "card"
-  ],
-  "statement_descriptor": "<string>",
-  "is_active": true
-}'
+    "settlement_mode": "per_payment",
+    "buyer_email_mode": "mgpass",
+    "buyer_email_kinds": ["receipt", "refund_completed"]
+  }'
 ```
 
 ```typescript TypeScript
-const res = await fetch("https://auth.mgpass.net/api/applications/usr_abc123/capabilities/payments", {
+const res = await fetch("https://auth.mgpass.net/api/applications/app_acme/capabilities/payments", {
   method: "POST",
   headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
   body: JSON.stringify({
-    "settlement_mode": "destination",
-    "default_payout": {
-      "reference": "<string>",
-      "business_name": "<string>",
-      "destination_type": "bank",
-      "settlement_bank": "<string>",
-      "account_number": "<string>",
-      "subaccount_percentage": 1.0
-    },
-    "default_platform_fee": 123,
-    "allowed_channels": [
-      "card"
-    ],
-    "statement_descriptor": "<string>",
-    "is_active": true
+    "settlement_mode": "per_payment",
+    buyer_email_mode: "mgpass",
+    buyer_email_kinds: ["receipt", "refund_completed"],
   }),
 });
 const data = await res.json();

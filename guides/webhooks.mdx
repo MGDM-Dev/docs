@@ -156,10 +156,26 @@ events because they are different things that happened to a buyer.
 | `payment.late_success_after_cancel` | Money arrived after cancellation. Emitted instead of `payment.succeeded`. [Accept the payment](/api-reference/payments/accept-payment) by `accept_by` if you can still fulfil it. |
 | `payment.refund_updated` | A refund status changed, whether automatic or initiated by your Application. |
 
-Payment events other than `payment.refund_updated` include `cancelled_at`, `accept_by`
-and `accepted_at` in `data`, each unix seconds or `null`. See the
+All five events include a non-null `receipt_url` in `data`, linking to the
+[buyer's current receipt](/guides/one-off-payments#buyer-receipts). This includes
+`payment.failed`, even though failed payments do not trigger buyer emails.
+
+Payment events other than `payment.refund_updated` include `cancelled_at`, `accept_by`,
+`notified_at` and `accepted_at` in `data`, each Unix seconds or `null`. `notified_via`
+is `webhook`, `api` or `null` and identifies the first recorded Application notification.
+See the
 [payment event payload](/guides/one-off-payments#webhooks-sooner-but-not-surer) and
 [cancellation flow](/guides/one-off-payments#cancelling-a-payment).
+
+For `payment.late_success_after_cancel`, `accept_by` is a conservative lower bound:
+the earlier of the payment's current deadline and event emission time plus 600 seconds.
+`notified_at` and `notified_via` are `null` in this event. A successful HTTP `2xx`
+delivery to the payment's Application records notification at response time;
+queueing and failed attempts do not. Retries can make the event's deadline stale.
+[Fetch the payment](/api-reference/payments/get-payment) for the current deadline and
+notification fields. The [acceptance-window formula](/guides/one-off-payments#acceptance-window)
+also covers authenticated API responses. Receipt views and buyer emails never start
+or shorten this window.
 
 `payment.refund_updated` uses a separate `data` shape:
 
@@ -167,6 +183,7 @@ and `accepted_at` in `data`, each unix seconds or `null`. See the
 |-------|---------|
 | `refund_id` | Refund ID. |
 | `payment_id` | Payment ID. |
+| `receipt_url` | Non-null URL of the original payment's current buyer receipt. |
 | `payment_reference` | Your original payment reference. |
 | `amount_pesewas` | Refund amount in minor units of `currency`. The field name stays the same for every currency. |
 | `currency` | Currency of the refund amount. |
@@ -180,6 +197,7 @@ For example, a processed automatic refund has this `data`:
 {
   "refund_id": "mgp_ref_01HXR7Q2ZK",
   "payment_id": "pay_01HXR3M4K2",
+  "receipt_url": "https://auth.mgpass.net/r/8f34a2d0b16c49e5907a6c83d251ef04",
   "payment_reference": "acme-ORD-4821",
   "amount_pesewas": 5000, // GHS 50.00 in pesewas
   "currency": "GHS",

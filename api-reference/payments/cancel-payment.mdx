@@ -22,6 +22,18 @@ For a pending payment, mgPass attempts live verification with the payment provid
 
 `200` returns the [payment fields](/api-reference/payments/get-payment-by-reference#response) at the top level, plus `replayed` and, on a new cancellation, `late_success_risk`.
 
+<ResponseField name="receipt_url" type="string">
+  Non-null link to the [buyer's current receipt](/guides/one-off-payments#buyer-receipts). Opens without sign-in and does not start or shorten the acceptance window.
+</ResponseField>
+
+<ResponseField name="notified_at" type="integer | null">
+  Unix seconds when mgPass first recorded notification of a late success after cancellation to your Application. `null` before notification is recorded or when no acceptance window applies.
+</ResponseField>
+
+<ResponseField name="notified_via" type="string | null">
+  `webhook` for a successful delivery to your Application's webhook, `api` for a response using its Payments capability key, or `null`. Later notifications do not replace the first.
+</ResponseField>
+
 <ResponseField name="status" type="string">
   A payment still pending after verification becomes `abandoned` and emits [payment.abandoned](/guides/webhooks#payment-events) with `cancelled: true`. A payment already `failed` or `abandoned` keeps its status and does not emit another abandonment event.
 </ResponseField>

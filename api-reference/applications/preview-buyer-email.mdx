@@ -1,0 +1,68 @@
+---
+title: "Preview buyer email"
+description: "Render a buyer payment email with sample data without sending it."
+api: "GET /api/applications/{id}/payments/buyer-emails/preview"
+---
+
+To inspect a [buyer email](/guides/one-off-payments#buyer-emails), preview one kind
+using your [Application's](/guides/applications) name, branding and support contact.
+The response uses sample payment and refund data. It contains no real buyer data and
+never queues or sends an email. The Application must exist; its Payments capability
+and buyer emails do not need to be enabled.
+
+Requires an admin bearer token.
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Application ID, such as `app_acme`.
+</ParamField>
+
+## Query parameters
+
+<ParamField query="kind" type="string" required>
+  One of `receipt`, `late_success`, `cancel_refund`, `refund_started` or `refund_completed`.
+  There is no default.
+</ParamField>
+
+## Response
+
+`200` returns the rendered sample email. The receipt link ends in `/r/sample`;
+it is a preview placeholder, not a buyer receipt.
+
+<ResponseField name="subject" type="string">
+  Email subject with the Application's name where the selected kind uses it.
+</ResponseField>
+
+<ResponseField name="text" type="string">
+  Plain-text email body.
+</ResponseField>
+
+<ResponseField name="html" type="string">
+  Complete HTML email document.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `invalid_kind` | Missing or unsupported `kind`. Message: `Choose a supported buyer email kind`. |
+| 401 | `unauthorized` | Missing or invalid admin token. |
+| 404 | `not_found` | No Application with that ID. Message: `Application not found`. |
+
+<CodeGroup>
+
+```bash curl
+curl "https://auth.mgpass.net/api/applications/app_acme/payments/buyer-emails/preview?kind=receipt" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/api/applications/app_acme/payments/buyer-emails/preview?kind=receipt",
+  { headers: { Authorization: `Bearer ${adminToken}` } },
+);
+const { subject, text, html } = await res.json();
+```
+
+</CodeGroup>

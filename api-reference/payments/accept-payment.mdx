@@ -10,7 +10,16 @@ Requires the `X-API-Key` header with your [Application's](/guides/applications) 
 
 You can also use `POST /v1/payments/{payment_id}/accept` with the mgPass payment ID.
 
-The payment must have succeeded after cancellation. Accept it no later than `accept_by`, which is 600 seconds after mgPass records that success. No refund can have been recorded, and the automatic refund must not have been claimed. Acceptance and the automatic refund cannot both happen. See the [automatic refund flow](/guides/one-off-payments#cancelling-a-payment).
+The payment must have succeeded after cancellation. Accept it no later than the current payment’s `accept_by`. The [acceptance window](/guides/one-off-payments#acceptance-window) is ten minutes after the first Application notification, subject to the discovery deadline:
+
+```text
+discovery_deadline = max(paid_at + 86400, discovery_time + 600)
+accept_by = min(discovery_deadline, notified_at + 600)
+```
+
+`discovery_time` is when mgPass records the late success. Before notification, `accept_by` is the discovery deadline. This request records notification before attempting acceptance. Buyer emails and receipt views do not affect the window.
+
+No refund can have been recorded, and the automatic refund must not have been claimed. Acceptance and the automatic refund cannot both happen. See the [automatic refund flow](/guides/one-off-payments#cancelling-a-payment).
 
 ## Path parameters
 
@@ -21,6 +30,18 @@ The payment must have succeeded after cancellation. Accept it no later than `acc
 ## Response
 
 `200` returns the [payment fields](/api-reference/payments/get-payment-by-reference#response) at the top level, plus `replayed`.
+
+<ResponseField name="receipt_url" type="string">
+  Non-null link to the [buyer's current receipt](/guides/one-off-payments#buyer-receipts). Opens without sign-in and does not start or shorten the acceptance window.
+</ResponseField>
+
+<ResponseField name="notified_at" type="integer | null">
+  Unix seconds when mgPass first recorded notification of a late success after cancellation to your Application. `null` before notification is recorded or when no acceptance window applies.
+</ResponseField>
+
+<ResponseField name="notified_via" type="string | null">
+  `webhook` for a successful delivery to your Application's webhook, `api` for a response using its Payments capability key, or `null`. Later notifications do not replace the first.
+</ResponseField>
 
 <ResponseField name="accepted_at" type="integer">
   Unix seconds when you accepted the late success. Fulfil only after acceptance succeeds.

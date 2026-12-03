@@ -1,0 +1,166 @@
+---
+title: "Get payment"
+description: "Reconcile a payment by its mgPass ID and read its current acceptance deadline."
+api: "GET /v1/payments/{payment_id}"
+---
+
+To check a payment you already know, look it up by its mgPass `payment_id`. If you only have your order reference, use [get payment by reference](/api-reference/payments/get-payment-by-reference).
+
+Requires the `X-API-Key` header with your [Application’s](/guides/applications) Payments capability key.
+
+The lookup reconciles the payment before returning it. Eligible payments are checked
+with the payment provider; if that check cannot complete, the API returns the last
+known state. A response containing a late success after cancellation records your
+Application's first [notification](/guides/one-off-payments#acceptance-window).
+
+The polling limits are 600 requests per payment ID per minute and a shared ceiling of
+12,000 requests per Application per minute across lookups by ID and reference.
+On `429`, wait for `Retry-After` seconds. `X-RateLimit-Limit` identifies the limiting
+allowance and `X-RateLimit-Remaining` is `0`.
+
+## Path parameters
+
+<ParamField path="payment_id" type="string" required>
+  The mgPass payment ID returned at creation, such as `pay_01HXR3M4K2`.
+</ParamField>
+
+## Response
+
+<ResponseField name="payment_id" type="string" />
+
+<ResponseField name="receipt_url" type="string">
+  Non-null link to the [buyer's current receipt](/guides/one-off-payments#buyer-receipts). Opens without sign-in and does not start or shorten the acceptance window.
+</ResponseField>
+
+<ResponseField name="reference" type="string">
+  Your own order id, as you sent it.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  `abandoned` is a charge nobody completed before it expired — a real outcome, not a stuck row. One of `pending`, `succeeded`, `failed`, `abandoned`, `refunded`.
+</ResponseField>
+
+<ResponseField name="provider_status" type="string | null">
+  The latest recorded status from the payment provider, reported by verification, a charge call or a webhook. mgPass trims and lowercases the value and stores it only if it matches `^[a-z][a-z_-]{0,31}$`. `null` means no valid provider status has been recorded. This is evidence, not payment state: act on `status`. The provider's `abandoned` means no charge has been attempted yet; it does not mean the buyer has left.
+</ResponseField>
+
+<ResponseField name="provider_status_at" type="integer | null">
+  Unix seconds when mgPass asked the payment provider, or when the provider notification arrived. This is not the time a slow response finished. Evidence with an older timestamp cannot overwrite newer evidence. `null` means no provider status has been recorded.
+</ResponseField>
+
+<ResponseField name="cancelled_at" type="integer | null">
+  Unix seconds when you [cancelled the payment](/api-reference/payments/cancel-payment), or `null`. Cancellation changes a pending payment to `abandoned`. If it later succeeds, accept it before fulfilling the order.
+</ResponseField>
+
+<ResponseField name="accept_by" type="integer | null">
+  Deadline to [accept a late success](/api-reference/payments/accept-payment), in Unix seconds, or `null` when no window has been set. Before notification, `discovery_deadline = max(paid_at + 86400, discovery_time + 600)`. After the first Application notification, `accept_by = min(discovery_deadline, notified_at + 600)`. See the [acceptance window](/guides/one-off-payments#acceptance-window) for notification channels and the cap.
+</ResponseField>
+
+<ResponseField name="notified_at" type="integer | null">
+  Unix seconds when mgPass first recorded notification of a late success after cancellation to your Application. `null` before notification is recorded or when no acceptance window applies.
+</ResponseField>
+
+<ResponseField name="notified_via" type="string | null">
+  `webhook` for a successful delivery to your Application's webhook, `api` for a response using its Payments capability key, or `null`. Later notifications do not replace the first.
+</ResponseField>
+
+<ResponseField name="accepted_at" type="integer | null">
+  Unix seconds when you accepted the late success, or `null`.
+</ResponseField>
+
+<ResponseField name="auto_refund" type="object | null">
+  The automatic refund, or `null` if no automatic refund record exists yet. A `null` value does not mean acceptance is still possible.
+
+  <Expandable title="Automatic refund">
+    <ResponseField name="refund_id" type="string">
+      The automatic refund's ID.
+    </ResponseField>
+    <ResponseField name="status" type="string">
+      One of `pending`, `processing`, `needs_attention`, `processed`, `failed`. See [refund updates](/guides/webhooks#payment-events).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="amount" type="integer">
+  What you asked to charge, in minor units.
+</ResponseField>
+
+<ResponseField name="currency" type="string">
+  One of `GHS`, `USD`.
+</ResponseField>
+
+<ResponseField name="channel" type="string | null">
+  One of `card`, `mobile_money`, `bank`, `ussd`, `bank_transfer`.
+</ResponseField>
+
+<ResponseField name="provider_reference" type="string | null">
+  The payment provider's reference, for reconciliation.
+</ResponseField>
+
+<ResponseField name="customer_email" type="string" />
+
+<ResponseField name="customer_email_synthetic" type="boolean">
+  Whether the address was derived from the customer's phone number. Never send email to a synthetic address.
+</ResponseField>
+
+<ResponseField name="customer_phone" type="string | null" />
+
+<ResponseField name="user_id" type="string | null" />
+
+<ResponseField name="description" type="string | null" />
+
+<ResponseField name="settled_amount" type="integer | null">
+  What reached the subaccount, when a split applied.
+</ResponseField>
+
+<ResponseField name="platform_fee" type="integer | null">
+  What was retained, when a split applied.
+</ResponseField>
+
+<ResponseField name="split_subaccount" type="string | null" />
+
+<ResponseField name="metadata" type="object | null">
+  Metadata supplied when creating the payment, or `null` when absent or unreadable.
+</ResponseField>
+
+<ResponseField name="failure_reason" type="string | null" />
+
+<ResponseField name="created_at" type="integer">
+  Unix epoch seconds.
+</ResponseField>
+
+<ResponseField name="paid_at" type="integer | null" />
+
+<ResponseField name="failed_at" type="integer | null" />
+
+<ResponseField name="expires_at" type="integer | null">
+  When a still-pending charge is swept to `abandoned`.
+</ResponseField>
+
+<ResponseField name="authorization_url" type="string">
+  Where to send the payer. Present only while the payment is `pending` and a hosted payment URL exists.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | No payment with that ID for this Application. |
+| 429 | `rate_limit_exceeded` | The per-payment-ID limit of 600/minute or shared Application polling ceiling of 12,000/minute was reached. Includes `Retry-After`, `X-RateLimit-Limit` and `X-RateLimit-Remaining`. |
+
+<CodeGroup>
+
+```bash curl
+curl "https://auth.mgpass.net/v1/payments/pay_01HXR3M4K2" \
+  -H "X-API-Key: $API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch("https://auth.mgpass.net/v1/payments/pay_01HXR3M4K2", {
+  headers: { "X-API-Key": apiKey },
+});
+const data = await res.json();
+```
+
+</CodeGroup>

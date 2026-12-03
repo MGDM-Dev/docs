@@ -4,7 +4,7 @@ description: "Fetch a spine row joined with its capability rows and webhook coun
 api: "GET /api/applications/{id}"
 ---
 
-Returns the application spine, its three capability rows (`oauth`, `rewards`, `subscriptions` — each `null` if not enabled), and the number of webhooks registered against it. Sensitive hashes (`client_secret_hash`, `api_key_hash`) are stripped from the response.
+Returns the [Application](/guides/applications), its capabilities (`oauth`, `rewards`, `subscriptions`, `payments` and `saml` — each `null` if not enabled), and the number of webhooks registered against it. Sensitive hashes (`client_secret_hash`, `api_key_hash`) are stripped from the response.
 
 Requires an admin bearer token with the `applications:read` scope.
 
@@ -21,12 +21,31 @@ Requires an admin bearer token with the `applications:read` scope.
 </ResponseField>
 
 <ResponseField name="capabilities" type="object">
-  Object with `oauth`, `rewards`, and `subscriptions` keys. Each value is the capability row or `null`.
+  Object with `oauth`, `rewards`, `subscriptions`, `payments` and `saml` keys. Each value is the capability or `null`.
+
+  <Expandable title="Payments capability">
+    <ResponseField name="payments" type="object | null">
+      The [Payments capability fields](/api-reference/applications/enable-payments-capability#response), without the one-time `api_key` and `notice`. `null` when absent.
+    </ResponseField>
+    <ResponseField name="payments.buyer_email_mode" type="string">
+      `off` by default, or `mgpass` when [buyer emails](/guides/one-off-payments#buyer-emails) are enabled.
+    </ResponseField>
+    <ResponseField name="payments.buyer_email_kinds" type="string | null">
+      `null` enables all kinds when the mode is `mgpass`. A selection is a JSON-encoded string such as `"[\"receipt\"]"`; `"[]"` selects none. Requests to enable or update the capability accept an array instead.
+    </ResponseField>
+  </Expandable>
 </ResponseField>
 
 <ResponseField name="webhooks_count" type="integer">
   Number of webhooks registered against this application.
 </ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|---|---|---|
+| 401 | `unauthorized` | Missing or invalid admin token. |
+| 404 | `not_found` | No Application with that ID. |
 
 <CodeGroup>
 
@@ -65,7 +84,9 @@ const { application, capabilities, webhooks_count } = await res.json();
       "application_id": "app_3news",
       "entitlement_jwt_mode": "plan_status",
       "is_active": 1
-    }
+    },
+    "payments": null,
+    "saml": null
   },
   "webhooks_count": 2
 }

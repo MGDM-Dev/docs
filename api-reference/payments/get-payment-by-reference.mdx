@@ -1,12 +1,22 @@
 ---
-title: "Get Payment by Reference"
+title: "Get payment by reference"
 description: "Look up a payment by your own order id after a lost response."
 api: "GET /v1/payments/by-reference/{reference}"
 ---
 
 For recovering from a lost response without retrying blind. Look the payment up by the `reference` you sent rather than charging again.
 
-Requires the `X-API-Key` header with a Payments capability key.
+Requires the `X-API-Key` header with your [Application’s](/guides/applications) Payments capability key.
+
+The lookup reconciles the payment before returning it. Eligible payments are checked
+with the payment provider; if that check cannot complete, the API returns the last
+known state. A response containing a late success after cancellation records your
+Application's first [notification](/guides/one-off-payments#acceptance-window).
+
+The polling limits are 600 requests per reference per minute and a shared ceiling of
+12,000 requests per Application per minute across lookups by ID and reference.
+On `429`, wait for `Retry-After` seconds. `X-RateLimit-Limit` identifies the limiting
+allowance and `X-RateLimit-Remaining` is `0`.
 
 ## Path parameters
 
@@ -15,6 +25,10 @@ Requires the `X-API-Key` header with a Payments capability key.
 ## Response
 
 <ResponseField name="payment_id" type="string" />
+
+<ResponseField name="receipt_url" type="string">
+  Non-null link to the [buyer's current receipt](/guides/one-off-payments#buyer-receipts). Opens without sign-in and does not start or shorten the acceptance window.
+</ResponseField>
 
 <ResponseField name="reference" type="string">
   Your own order id, as you sent it.
@@ -37,7 +51,15 @@ Requires the `X-API-Key` header with a Payments capability key.
 </ResponseField>
 
 <ResponseField name="accept_by" type="integer | null">
-  Deadline to [accept a late success](/api-reference/payments/accept-payment), in unix seconds. Set to the time mgPass records success after cancellation plus 600 seconds. It is not calculated from `paid_at`. `null` when no acceptance window has been set.
+  Deadline to [accept a late success](/api-reference/payments/accept-payment), in Unix seconds, or `null` when no window has been set. Before notification, `discovery_deadline = max(paid_at + 86400, discovery_time + 600)`. After the first Application notification, `accept_by = min(discovery_deadline, notified_at + 600)`. See the [acceptance window](/guides/one-off-payments#acceptance-window) for notification channels and the cap.
+</ResponseField>
+
+<ResponseField name="notified_at" type="integer | null">
+  Unix seconds when mgPass first recorded notification of a late success after cancellation to your Application. `null` before notification is recorded or when no acceptance window applies.
+</ResponseField>
+
+<ResponseField name="notified_via" type="string | null">
+  `webhook` for a successful delivery to your Application's webhook, `api` for a response using its Payments capability key, or `null`. Later notifications do not replace the first.
 </ResponseField>
 
 <ResponseField name="accepted_at" type="integer | null">
@@ -65,11 +87,11 @@ Requires the `X-API-Key` header with a Payments capability key.
   One of `GHS`, `USD`.
 </ResponseField>
 
-<ResponseField name="channel" type="string">
+<ResponseField name="channel" type="string | null">
   One of `card`, `mobile_money`, `bank`, `ussd`, `bank_transfer`.
 </ResponseField>
 
-<ResponseField name="provider_reference" type="string">
+<ResponseField name="provider_reference" type="string | null">
   The payment provider's reference, for reconciliation.
 </ResponseField>
 
@@ -79,50 +101,42 @@ Requires the `X-API-Key` header with a Payments capability key.
   Whether the address was derived from the customer's phone number. Never send email to a synthetic address.
 </ResponseField>
 
-<ResponseField name="customer_phone" type="string" />
+<ResponseField name="customer_phone" type="string | null" />
 
-<ResponseField name="user_id" type="string" />
+<ResponseField name="user_id" type="string | null" />
 
-<ResponseField name="description" type="string" />
+<ResponseField name="description" type="string | null" />
 
-<ResponseField name="settled_amount" type="integer">
+<ResponseField name="settled_amount" type="integer | null">
   What reached the subaccount, when a split applied.
 </ResponseField>
 
-<ResponseField name="platform_fee" type="integer">
+<ResponseField name="platform_fee" type="integer | null">
   What was retained, when a split applied.
 </ResponseField>
 
-<ResponseField name="split_subaccount" type="string" />
+<ResponseField name="split_subaccount" type="string | null" />
 
 <ResponseField name="metadata" type="object | null">
   Metadata supplied when creating the payment, or `null` when absent or unreadable.
 </ResponseField>
 
-<ResponseField name="failure_reason" type="string" />
+<ResponseField name="failure_reason" type="string | null" />
 
 <ResponseField name="created_at" type="integer">
   Unix epoch seconds.
 </ResponseField>
 
-<ResponseField name="paid_at" type="integer" />
+<ResponseField name="paid_at" type="integer | null" />
 
-<ResponseField name="failed_at" type="integer" />
+<ResponseField name="failed_at" type="integer | null" />
 
-<ResponseField name="expires_at" type="integer">
+<ResponseField name="expires_at" type="integer | null">
   When a still-pending charge is swept to `abandoned`.
 </ResponseField>
 
-<ResponseField name="replayed" type="boolean">
-  True when this `reference` already had a payment and the original was returned.
-</ResponseField>
-
 <ResponseField name="authorization_url" type="string">
-  Where to send the payer. Present on hosted channels only.
-</ResponseField>
-
-<ResponseField name="display_text" type="string">
-  What to tell the buyer about the prompt on their phone. Mobile money only.
+  Where to send the payer. Present only while the payment is `pending` and a hosted payment URL exists.
 </ResponseField>
 
 ## Errors
@@ -131,17 +145,17 @@ Requires the `X-API-Key` header with a Payments capability key.
 |--------|------|------|
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | No payment with that reference for this Application. The charge never landed — safe to create it again. |
-| 429 | `rate_limit_exceeded` | More than 600 reads in the current minute. |
+| 429 | `rate_limit_exceeded` | The per-reference limit of 600/minute or shared Application polling ceiling of 12,000/minute was reached. Includes `Retry-After`, `X-RateLimit-Limit` and `X-RateLimit-Remaining`. |
 
 <CodeGroup>
 
 ```bash curl
-curl "https://auth.mgpass.net/v1/payments/by-reference/<reference>" \
+curl "https://auth.mgpass.net/v1/payments/by-reference/acme-ORD-4821" \
   -H "X-API-Key: $API_KEY"
 ```
 
 ```typescript TypeScript
-const res = await fetch("https://auth.mgpass.net/v1/payments/by-reference/<reference>", {
+const res = await fetch("https://auth.mgpass.net/v1/payments/by-reference/acme-ORD-4821", {
   headers: { "X-API-Key": apiKey },
 });
 const data = await res.json();
