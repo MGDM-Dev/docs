@@ -47,7 +47,7 @@ Requires an admin bearer token.
 
   <Expandable title="default_payout">
     <ResponseField name="reference" type="string">
-      Defaults to the Application slug plus `-default`.
+      Defaults to the Application slug plus `-default`. Must be non-empty if sent, and not already used by one of this Application's payout destinations. Destinations stay on record when the capability is disabled, so send a new `reference` when re-enabling with `destination`.
     </ResponseField>
 
     <ResponseField name="business_name" type="string" required />
@@ -65,7 +65,7 @@ Requires an admin bearer token.
     </ResponseField>
 
     <ResponseField name="subaccount_percentage" type="number" default="100">
-      Percentage the payee receives. Defaults to 100 so a payment that omits its flat fee overpays the payee rather than paying them nothing.
+      From 0 to 100. Percentage the payee receives. Defaults to 100 so a payment that omits its flat fee overpays the payee rather than paying them nothing.
     </ResponseField>
   </Expandable>
 </ParamField>
@@ -131,7 +131,7 @@ Requires an admin bearer token.
 | Status | Code | When |
 |--------|------|------|
 | 400 | `settlement_mode_required` | Absent, or not one of the three values. |
-| 400 | `payout_destination_required` | `destination` was chosen without a `default_payout`. |
+| 400 | `payout_destination_required` | `destination` was chosen without a usable `default_payout`: `business_name`, `settlement_bank` or `account_number` missing or blank, `destination_type` not `bank` or `mobile_money`, `subaccount_percentage` outside 0–100, or a `reference` that is empty or already used by this Application. |
 | 400 | `wallet_not_settleable` | An AirtelTigo wallet was given as the payout destination. It can be charged, not settled to. |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_mode must be off or mgpass` |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_kinds must be null or an array of supported email kinds` |
@@ -139,6 +139,7 @@ Requires an admin bearer token.
 | 401 | `unauthorized` | Missing or invalid admin token. |
 | 404 | `not_found` | No Application with that id. |
 | 409 | `capability_exists` | Already enabled — use PATCH. |
+| 501 | `sandbox_unavailable` | `destination` on a sandbox Application. A payout destination is a real settlement account with no simulated equivalent, so set up settlement on the live Application. |
 | 502 | `provider_error` | The payment provider rejected the payout account details. |
 
 Set the Application’s [`support_email`](/api-reference/applications/update-application) to a valid mailbox before running this example. Use [preview buyer email](/api-reference/applications/preview-buyer-email) to inspect a kind without sending it.

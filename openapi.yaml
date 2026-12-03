@@ -4959,19 +4959,12 @@ paths:
                   enum: [destination, per_payment, platform]
                   description: '`destination` — all money to one payout destination. `per_payment` — a subaccount supplied on each charge. `platform` — money stays in the platform balance; only correct when the platform is the payee.'
                 default_payout:
-                  type: object
-                  description: Required when `settlement_mode` is `destination`. The destination is created with the payment provider as part of this call.
-                  required: [business_name, settlement_bank, account_number]
-                  properties:
-                    reference: { type: string, description: 'Defaults to the Application slug plus `-default`.' }
-                    business_name: { type: string }
-                    destination_type: { type: string, enum: [bank, mobile_money], default: bank }
-                    settlement_bank: { type: string, description: A bank or wallet code. AirtelTigo is refused — it cannot receive settlements. }
-                    account_number: { type: string, description: Only the last four digits are retained. }
-                    subaccount_percentage:
-                      type: number
-                      default: 100
-                      description: Percentage the payee receives. Defaults to 100 so a payment that omits its flat fee overpays the payee rather than paying them nothing.
+                  allOf:
+                    - $ref: '#/components/schemas/DefaultPayout'
+                  description: >
+                    Required when `settlement_mode` is `destination`. The destination is created
+                    with the payment provider as part of this call. `reference` defaults to the
+                    Application slug plus `-default`.
                 default_platform_fee:
                   type: [integer, 'null']
                   description: Flat fee in minor units retained on each split payment, when the charge does not specify one.
@@ -4996,8 +4989,10 @@ paths:
         '400':
           description: >
             settlement_mode_required when absent or invalid, payout_destination_required
-            when destination is chosen without one, wallet_not_settleable for an unsupported
-            payout wallet.
+            when destination is chosen without a usable default_payout (a required field
+            missing or blank, an unknown destination_type, subaccount_percentage outside
+            0-100, or a reference that is empty or already used by this Application),
+            wallet_not_settleable for an unsupported payout wallet.
             invalid_buyer_email_settings has one of these messages:
             "buyer_email_mode must be off or mgpass";
             "buyer_email_kinds must be null or an array of supported email kinds";
@@ -5005,6 +5000,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { description: No Application with that id. }
         '409': { description: '`capability_exists` — already enabled. Use PATCH.' }
+        '501': { description: '`sandbox_unavailable` — `destination` on a sandbox Application. A payout destination is a real settlement account with no simulated equivalent.' }
         '502': { description: '`provider_error` — the payout destination could not be created.' }
     patch:
       operationId: updatePaymentsCapability
@@ -5015,6 +5011,10 @@ paths:
         Changing to `settlement_mode: destination` is refused unless a default
         destination already exists or `default_payout` is supplied alongside — the pair
         has to move together, or the Application is left charging with nowhere to settle.
+
+        Sending `default_payout` creates a new payout destination and makes it the
+        default in the same call; payments created after the change use it. If validation
+        or the call to the payment provider fails, the settings are left unchanged.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -5041,6 +5041,15 @@ paths:
                     rejected. PATCH omission leaves the selection unchanged. Responses
                     return a JSON-encoded string or null instead of an array.
                 settlement_mode: { type: string, enum: [destination, per_payment, platform] }
+                default_payout:
+                  oneOf:
+                    - $ref: '#/components/schemas/DefaultPayout'
+                    - type: 'null'
+                  description: >
+                    Allowed only when the resulting settlement_mode (the one sent, or the
+                    current one) is destination. Null is the same as omitting it. When
+                    reference is omitted, a new unique one is generated so earlier
+                    destinations stay on record.
                 default_platform_fee: { type: [integer, 'null'] }
                 allowed_channels: { type: [array, 'null'], items: { type: string } }
                 statement_descriptor: { type: [string, 'null'] }
@@ -5053,13 +5062,20 @@ paths:
               schema: { $ref: '#/components/schemas/ApplicationPaymentsCapability' }
         '400':
           description: >
-            no_fields or payout_destination_required.
+            no_fields; settlement_mode_required when settlement_mode is not one of the
+            three values; invalid_request when default_payout is sent but the resulting
+            mode is not destination; payout_destination_required when switching to
+            destination with no existing default and no default_payout, or when
+            default_payout is not usable (same rules as enable); wallet_not_settleable
+            for an unsupported payout wallet.
             invalid_buyer_email_settings has one of these messages:
             "buyer_email_mode must be off or mgpass";
             "buyer_email_kinds must be null or an array of supported email kinds";
             "A valid application support_email is required for buyer emails".
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { description: Capability not enabled for this Application. }
+        '501': { description: '`sandbox_unavailable` — `default_payout` on a sandbox Application.' }
+        '502': { description: '`provider_error` — the payout destination could not be created. The settings were not changed.' }
     delete:
       operationId: disablePaymentsCapability
       tags: [Applications]
@@ -6407,6 +6423,27 @@ components:
         name: { type: string, example: 'orders:read' }
         description: { type: [string, 'null'] }
 
+    DefaultPayout:
+      type: object
+      description: A payout destination to create with the payment provider.
+      required: [business_name, settlement_bank, account_number]
+      properties:
+        reference:
+          type: string
+          minLength: 1
+          description: >
+            Must not already be used by one of this Application's payout destinations.
+            Destinations stay on record when the capability is disabled.
+        business_name: { type: string, minLength: 1 }
+        destination_type: { type: string, enum: [bank, mobile_money], default: bank }
+        settlement_bank: { type: string, minLength: 1, description: A bank or wallet code. AirtelTigo is refused — it cannot receive settlements. }
+        account_number: { type: string, minLength: 1, description: Only the last four digits are retained. }
+        subaccount_percentage:
+          type: number
+          minimum: 0
+          maximum: 100
+          default: 100
+          description: Percentage the payee receives. Defaults to 100 so a payment that omits its flat fee overpays the payee rather than paying them nothing.
     PaymentEmailKind:
       type: string
       enum: [receipt, late_success, cancel_refund, refund_started, refund_completed]

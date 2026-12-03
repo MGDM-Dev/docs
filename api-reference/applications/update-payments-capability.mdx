@@ -1,6 +1,6 @@
 ---
 title: "Update payments capability"
-description: "Change settlement, channels, fees or opt-in buyer emails."
+description: "Change settlement, the payout destination, channels, fees or opt-in buyer emails."
 api: "PATCH /api/applications/{id}/capabilities/payments"
 ---
 
@@ -9,7 +9,7 @@ Changes how an [Application’s](/guides/applications) existing Payments capabil
 Requires an admin bearer token.
 
 <Note>
-  Switching to `settlement_mode: destination` is refused unless a default destination already exists or one is supplied alongside. The mode and the destination move together, or the Application is left able to charge with nowhere to settle.
+  Switching to `settlement_mode: destination` is refused unless a default destination already exists or a `default_payout` is sent in the same request. The mode and the destination move together, or the Application is left able to charge with nowhere to settle.
 </Note>
 
 ## Path parameters
@@ -32,6 +32,14 @@ Requires an admin bearer token.
 
 <ParamField body="settlement_mode" type="string">
   One of `destination`, `per_payment`, `platform`.
+</ParamField>
+
+<ParamField body="default_payout" type="object | null">
+  Creates a new payout destination with the payment provider and makes it the default, in the same call. This is how you change where an Application's money goes: payments created after the change use the new destination.
+
+  Allowed only when the resulting `settlement_mode` is `destination`: the one you send, or the current one if you send none. `null` is the same as omitting it.
+
+  Takes the same fields as [`default_payout` on enable](/api-reference/applications/enable-payments-capability#body). When `reference` is omitted, a new unique one is generated, so earlier destinations stay on record. If validation or the call to the payment provider fails, the capability's settings are left unchanged.
 </ParamField>
 
 <ParamField body="default_platform_fee" type="integer" />
@@ -61,12 +69,17 @@ The updated capability, with the same [fields as enable](/api-reference/applicat
 | Status | Code | When |
 |--------|------|------|
 | 400 | `no_fields` | No updatable fields were sent. |
-| 400 | `payout_destination_required` | Switching to `destination` with none available. |
+| 400 | `settlement_mode_required` | `settlement_mode` is not one of the three values. |
+| 400 | `invalid_request` | `default_payout` was sent but the resulting mode is not `destination`. |
+| 400 | `payout_destination_required` | Switching to `destination` with no existing default and no `default_payout`, or a `default_payout` that is not usable. The [enable errors](/api-reference/applications/enable-payments-capability#errors) list what makes it unusable. |
+| 400 | `wallet_not_settleable` | An AirtelTigo wallet was given as the payout destination. It can be charged, not settled to. |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_mode must be off or mgpass` |
 | 400 | `invalid_buyer_email_settings` | `buyer_email_kinds must be null or an array of supported email kinds` |
 | 400 | `invalid_buyer_email_settings` | `A valid application support_email is required for buyer emails` |
 | 401 | `unauthorized` | Missing or invalid admin token. |
 | 404 | `not_found` | Payments capability not enabled for this Application. |
+| 501 | `sandbox_unavailable` | `default_payout` on a sandbox Application. A payout destination is a real settlement account with no simulated equivalent. |
+| 502 | `provider_error` | The payment provider rejected the payout account details. The settings were not changed. |
 
 Set the Application’s [`support_email`](/api-reference/applications/update-application) to a valid mailbox before running this example. Use [preview buyer email](/api-reference/applications/preview-buyer-email) to inspect a kind without sending it.
 
