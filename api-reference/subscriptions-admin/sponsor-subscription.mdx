@@ -108,6 +108,7 @@ Content-Type: application/json
 ```
 
 - **Cap.** Maximum **500 user_ids** per request. Above that returns **400 `bulk_too_large`**.
+- **Reserved metadata.** If you send `metadata`, it may not carry a key beginning `momo_` (in any letter case). That is refused with **400 `payment_method_requires_checkout`**, and `details.field` names the key.
 - **Trial respect.** Same as the single-shot endpoint — if the plan has `trial_days > 0`, every successful grant starts in `status='trialing'`.
 - **Partial success.** Duplicate sponsored subs are skipped per-user instead of failing the whole batch. The response carries three arrays:
 
