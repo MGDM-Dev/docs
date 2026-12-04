@@ -1298,6 +1298,11 @@ paths:
                   - type: object
                     properties:
                       client_secret: { type: string, description: 'Plaintext client secret, returned once.' }
+        '400':
+          description: >
+            invalid_redirect_uri or invalid_post_logout_uri when that list is not an
+            array of strings or an entry is not an accepted URI; invalid_request when
+            another field is invalid.
     patch:
       operationId: updateOauthCapability
       tags: [OAuth Capability]
@@ -1315,6 +1320,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApplicationOAuthCapability' }
+        '400':
+          description: >
+            invalid_redirect_uri or invalid_post_logout_uri when that list is not an
+            array of strings or an entry is not an accepted URI; invalid_request when
+            another field is invalid.
     delete:
       operationId: disableOauthCapability
       tags: [OAuth Capability]
@@ -5498,9 +5508,13 @@ components:
         redirect_uris:
           type: array
           items: { type: string, format: uri }
+          description: >
+            Absolute URIs, such as https or a reverse-DNS custom scheme for a native app.
+            javascript:, data:, vbscript:, file:, blob: and about: URIs are refused.
         post_logout_uris:
           type: array
           items: { type: string, format: uri }
+          description: Same rules as redirect_uris.
         allowed_scopes:
           type: array
           items: { type: string }

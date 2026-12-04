@@ -25,11 +25,11 @@ The `client_secret` field is only returned by this call and by `rotate-oauth-sec
 </ParamField>
 
 <ParamField body="redirect_uris" type="string[]">
-  Allowed `redirect_uri` values for authorization code flows. Default `[]`.
+  Allowed `redirect_uri` values for authorization code flows. Default `[]`. Each entry must be a string that parses as an absolute URI, such as `https://app.example.com/callback` or, for a native app, a reverse-DNS custom scheme such as `com.example.app://callback`. `javascript:`, `data:`, `vbscript:`, `file:`, `blob:` and `about:` URIs are refused.
 </ParamField>
 
 <ParamField body="post_logout_uris" type="string[]">
-  Allowed `post_logout_redirect_uri` values for end-session flows. Default `[]`.
+  Allowed `post_logout_redirect_uri` values for end-session flows. Default `[]`. Same rules as `redirect_uris`.
 </ParamField>
 
 <ParamField body="allowed_scopes" type="string[]" default="['openid', 'profile', 'email']">
@@ -89,6 +89,8 @@ Returns `201 Created` with the new capability row plus the `client_secret` (conf
 | Status | Code | When |
 |--------|------|------|
 | 400 | `invalid_request` | Missing or invalid `client_type`. |
+| 400 | `invalid_redirect_uri` | `redirect_uris` is not an array of strings, or an entry is not an accepted URI. |
+| 400 | `invalid_post_logout_uri` | `post_logout_uris` is not an array of strings, or an entry is not an accepted URI. |
 | 404 | `not_found` | Unknown application ID. |
 | 409 | `capability_exists` | OAuth capability is already enabled. Use `PATCH` instead. |
 

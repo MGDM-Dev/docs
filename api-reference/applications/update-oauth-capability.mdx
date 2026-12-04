@@ -21,11 +21,11 @@ Requires an admin bearer token with the `applications:write` scope.
 </ParamField>
 
 <ParamField body="redirect_uris" type="string[]">
-  Replaces the stored list.
+  Replaces the stored list. Send `[]` to clear it; `null` is refused. Each entry must be a string that parses as an absolute URI, such as `https://app.example.com/callback` or, for a native app, a reverse-DNS custom scheme such as `com.example.app://callback`. `javascript:`, `data:`, `vbscript:`, `file:`, `blob:` and `about:` URIs are refused.
 </ParamField>
 
 <ParamField body="post_logout_uris" type="string[]">
-  Replaces the stored list.
+  Replaces the stored list. Same rules as `redirect_uris`, including `[]` to clear it.
 </ParamField>
 
 <ParamField body="allowed_scopes" type="string[]">
@@ -69,6 +69,8 @@ Requires an admin bearer token with the `applications:write` scope.
 | Status | Code | When |
 |--------|------|------|
 | 400 | `invalid_request` | Invalid `client_type` value. |
+| 400 | `invalid_redirect_uri` | `redirect_uris` is not an array of strings, or an entry is not an accepted URI. Nothing is changed. |
+| 400 | `invalid_post_logout_uri` | `post_logout_uris` is not an array of strings, or an entry is not an accepted URI. Nothing is changed. |
 | 400 | `no_fields` | Body contained no recognized fields. |
 | 404 | `not_found` | OAuth capability is not enabled for this application. |
 

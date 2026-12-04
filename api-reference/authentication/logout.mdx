@@ -22,7 +22,7 @@ back to your app. Also available as `POST /logout` (form or JSON body).
 
 <ParamField query="post_logout_redirect_uri" type="string">
   Where to send the user after logout. Must **exactly match** one of your
-  application's registered `post_logout_redirect_uris` (a trailing-slash
+  application's registered `post_logout_uris` (a trailing-slash
   difference is tolerated). If it doesn't match — or the RP can't be identified —
   mgPass returns `{"success": true}` instead of redirecting (open-redirect
   protection).
@@ -32,7 +32,9 @@ back to your app. Also available as `POST /logout` (form or JSON body).
 
 - Clears the shared `.mgpass.net` session cookie for this browser.
 - Refresh-token revocation is **scoped to the identified client** — logging out
-  of one app does not revoke another app's offline access.
+  of one app does not revoke another app's offline access. It happens only with a
+  valid `id_token_hint`: a bare `client_id` ends this browser's session but
+  revokes no refresh tokens, so revoke any you hold at `/token/revoke`.
 - On a valid, registered `post_logout_redirect_uri`, responds `302` to it;
   otherwise `200 {"success": true}`.
 
