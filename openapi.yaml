@@ -30,7 +30,11 @@ info:
       Used for all `/api/*` management endpoints (applications, users, plans,
       subscriptions, promo codes, rewards rules, settings, audit logs, etc.).
     - **`userBearer`** — OAuth access token issued to an end user via OIDC.
-      Used for all `/api/account/*` self-service endpoints and `/userinfo`.
+      Used for `/userinfo` and the three partner-callable rewards reads
+      (`GET /api/account/rewards`, `/api/account/rewards/history`, and
+      `/api/account/rewards/redemptions`, which need the `rewards:read`
+      scope). Every other `/api/account/*` endpoint belongs to the account
+      portal and refuses other apps with 403 `access_denied`.
     - **`tenantApiKey`** — tenant-issued API key, sent in the `X-API-Key` header.
       Used for the tenant-facing v1 API (`/v1/*`) and the rewards partner ingestion
       endpoint (`POST /api/partner/events`).
@@ -63,7 +67,7 @@ tags:
   - name: User Management
     description: Admin endpoints for creating, updating, and managing user accounts.
   - name: Account Self-Service
-    description: End-user endpoints for profile, sessions, MFA, identities, and account export/delete.
+    description: The three rewards reads a partner app may call with the `rewards:read` scope. The rest of `/api/account/*` is the account portal's own API.
   - name: Applications
     description: Manage the unified `applications` spine — every integration is an application.
   - name: OAuth Capability
@@ -293,336 +297,39 @@ paths:
   # ─────────────────────────────────────────────────────────────────────────────
   # Account self-service
   # ─────────────────────────────────────────────────────────────────────────────
-  /api/account/profile:
-    get:
-      operationId: getAccountProfile
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Get my profile
-      responses:
-        '200':
-          description: User profile.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/UserProfile' }
-    patch:
-      operationId: updateAccountProfile
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Update my profile
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/UserProfileUpdate' }
-      responses:
-        '200':
-          description: Updated profile.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/UserProfile' }
-
-  /api/account/sessions:
-    get:
-      operationId: listAccountSessions
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: List my active sessions
-      responses:
-        '200':
-          description: Sessions.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Session' }
-  /api/account/sessions/{sessionId}:
-    delete:
-      operationId: revokeAccountSession
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Revoke a single session
-      parameters:
-        - { in: path, name: sessionId, required: true, schema: { type: string } }
-      responses:
-        '204': { description: Session revoked. }
-
-  /api/account/identities:
-    get:
-      operationId: listAccountIdentities
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: List my linked social identities
-      responses:
-        '200':
-          description: Linked identities.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Identity' }
-
-  /api/account/identities/{identityId}/unlink:
-    post:
-      operationId: unlinkAccountIdentity
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Unlink a social identity
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [otp_code]
-              properties:
-                otp_code: { type: string, description: 'One-time code for the `unlink_account` purpose.' }
-      parameters:
-        - in: path
-          name: identityId
-          required: true
-          schema: { type: string }
-          description: 'The identity''s own id, from `GET /api/account/identities` — not the provider name.'
-      responses:
-        '200':
-          description: Identity unlinked.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-        '400': { description: '`last_method` — this is your only sign-in method; `no_verification` — no verified email or phone to send the code to; or `otp_expired` / `otp_invalid` / `otp_max_attempts` — the one-time code was not accepted.' }
-        '404': { description: '`not_found` — no such identity on this account.' }
-
-  /api/account/phone/start:
-    post:
-      operationId: startAccountPhone
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Start adding a phone to an account that has none
-      description: |
-        Send a verification code so a signed-in user can add a phone to an
-        account that has none. Previously there was no route to attach a phone
-        to an account that had none.
-
-        The code is sent to the number being added — that is the proof of
-        ownership. Verifying a phone claims any guest points held against it.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phone]
-              properties:
-                phone: { type: string }
-      responses:
-        '200':
-          description: Code sent. `destination` is masked.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean, example: true }
-                  channel: { type: string }
-                  destination: { type: string, description: Masked destination the code was sent to. }
-        '400':
-          description: '`invalid_phone` or `invalid_request`.'
-        '409':
-          description: '`phone_taken` — that number is already verified on another account.'
-
-  /api/account/phone/verify:
-    post:
-      operationId: verifyAccountPhone
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Confirm the code and attach the phone
-      description: |
-        Confirm the code sent to a new phone number and attach it to the
-        signed-in account.
-
-        The code was sent to the number being added — that is the proof of
-        ownership. Verifying a phone claims any guest points held against it.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [phone, code]
-              properties:
-                phone: { type: string }
-                code: { type: string }
-      responses:
-        '200':
-          description: Phone verified on this account.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean, example: true }
-                  phone_verified: { type: boolean, example: true }
-        '400':
-          description: '`invalid_phone` or `invalid_request`.'
-        '403':
-          description: '`wrong_user` — the code was issued for a different account.'
-        '409':
-          description: '`phone_taken` — that number is already verified on another account.'
-
-  /api/account/password:
-    post:
-      operationId: changeAccountPassword
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Change my password
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [current_password, new_password]
-              properties:
-                current_password: { type: string }
-                new_password: { type: string }
-      responses:
-        '200':
-          description: Password changed.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-  /api/account/apps:
-    get:
-      operationId: listAccountConnectedApps
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: List third-party apps I have authorized
-      responses:
-        '200':
-          description: Applications holding a live refresh token for you.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    application_id: { type: string }
-                    application_name: { type: string }
-                    application_description: { type: [string, "null"] }
-                    application_logo_url: { type: [string, "null"] }
-                    last_used: { type: [integer, "null"] }
-  /api/account/apps/{clientId}/revoke:
-    post:
-      operationId: revokeAccountConnectedApp
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Revoke a connected app's tokens
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [otp_code]
-              properties:
-                otp_code: { type: string, description: 'One-time code for the `revoke_app` purpose.' }
-      parameters:
-        - { in: path, name: clientId, required: true, schema: { type: string } }
-      responses:
-        '200':
-          description: Access revoked.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-        '400': { description: '`otp_expired`, `otp_invalid` or `otp_max_attempts` — the one-time code was not accepted.' }
-  /api/account/mfa/setup:
-    post:
-      operationId: setupAccountMfa
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Start TOTP MFA enrollment
-      responses:
-        '200':
-          description: A new TOTP secret. Not active until confirmed via the verify call.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  secret: { type: string, description: 'Base32 shared secret.' }
-                  otpauth_uri: { type: string, description: 'otpauth:// URI to render as a QR code. No image is returned — render it yourself.' }
-  /api/account/mfa/verify:
-    post:
-      operationId: verifyAccountMfa
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Confirm MFA enrollment with first TOTP code
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [code]
-              properties:
-                code: { type: string }
-      responses:
-        '200':
-          description: MFA enabled. The recovery codes are shown once and never again.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  recovery_codes: { type: array, items: { type: string } }
-  /api/account/mfa:
-    delete:
-      operationId: disableAccountMfa
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Disable MFA
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [otp_code]
-              properties:
-                otp_code: { type: string, description: 'One-time code for the `disable_mfa` purpose — not your password.' }
-      responses:
-        '200':
-          description: MFA disabled.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-        '400': { description: '`otp_expired`, `otp_invalid` or `otp_max_attempts` — the one-time code was not accepted.' }
   /api/account/rewards:
     get:
       operationId: getAccountRewardsSummary
       tags: [Account Self-Service]
       security: [{ userBearer: [] }]
       summary: My rewards balance and tier
+      description: >
+        The signed-in user's points, tier, and cedi value. One of only three
+        `/api/account` endpoints a partner app may call; the rest belong to
+        the account portal. The user's token must carry the `rewards:read`
+        scope — an mgPass admin grants it to your application, then request
+        it at `/authorize`. Calls without the scope are allowed during a
+        transition period, then refused with 403 `insufficient_scope`.
       responses:
         '200':
           description: Rewards summary.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RewardsSummary' }
+        '403':
+          description: >
+            `insufficient_scope` — the token lacks the `rewards:read` scope.
+            `access_denied` — machine-to-machine tokens are refused on every
+            `/api/account` route.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, example: insufficient_scope }
+                  error_description:
+                    type: string
+                    example: This endpoint needs the rewards:read scope.
 
   /api/account/rewards/history:
     get:
@@ -630,6 +337,13 @@ paths:
       tags: [Account Self-Service]
       security: [{ userBearer: [] }]
       summary: My points ledger
+      description: >
+        The signed-in user's points ledger, newest first. One of only three
+        `/api/account` endpoints a partner app may call; the rest belong to
+        the account portal. The user's token must carry the `rewards:read`
+        scope — an mgPass admin grants it to your application, then request
+        it at `/authorize`. Calls without the scope are allowed during a
+        transition period, then refused with 403 `insufficient_scope`.
       parameters:
         - { in: query, name: limit, schema: { type: integer, default: 50, maximum: 200 } }
         - { in: query, name: cursor, schema: { type: string } }
@@ -645,6 +359,20 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/PointsLedgerEntry' }
                   total: { type: integer, description: Entries in total, ignoring paging. }
+        '403':
+          description: >
+            `insufficient_scope` — the token lacks the `rewards:read` scope.
+            `access_denied` — machine-to-machine tokens are refused on every
+            `/api/account` route.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, example: insufficient_scope }
+                  error_description:
+                    type: string
+                    example: This endpoint needs the rewards:read scope.
 
   /api/account/rewards/redemptions:
     get:
@@ -652,6 +380,13 @@ paths:
       tags: [Account Self-Service]
       security: [{ userBearer: [] }]
       summary: My catalog redemptions
+      description: >
+        Everything the signed-in user has spent points on, newest first. One
+        of only three `/api/account` endpoints a partner app may call; the
+        rest belong to the account portal. The user's token must carry the
+        `rewards:read` scope — an mgPass admin grants it to your application,
+        then request it at `/authorize`. Calls without the scope are allowed
+        during a transition period, then refused with 403 `insufficient_scope`.
       responses:
         '200':
           description: Redemptions.
@@ -660,519 +395,21 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Redemption' }
-
-  /api/account/rewards/redeem:
-    post:
-      operationId: redeemRewardCatalogItem
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Redeem a catalog item
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [reward_id]
-              properties:
-                reward_id:
-                  type: string
-                  description: The catalog item to redeem. Must be active, inside its availability window, and open to the user's tier.
-      responses:
-        '201':
-          description: Redemption created.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Redemption' }
-
-  /api/account/cashback/redeem:
-    post:
-      operationId: redeemCashback
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Redeem cashback to mobile money
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [points, phone_number, network]
-              properties:
-                points:
-                  type: integer
-                  minimum: 250
-                  description: Points to convert. The platform minimum is 250; a tier may set a higher one.
-                phone_number: { type: string, example: '0244123456' }
-                network:
-                  type: string
-                  enum: [mtn, telecel, airteltigo]
-                  description: Lowercase. Any other value is rejected.
-      responses:
-        '201':
-          description: The redemption was created and queued for payout.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  redemption_id: { type: string }
-                  status: { type: string, enum: [pending] }
-                  points: { type: integer, description: Points taken from the balance. }
-                  tier: { type: string }
-                  rate: { type: number, description: Cedis per point at this tier. }
-                  gross_amount: { type: number, description: '`points` x `rate`, in cedis.' }
-                  fee_rate: { type: number, description: Processing fee as a fraction of the gross. }
-                  fee_amount: { type: number, description: The fee in cedis. }
-                  net_amount: { type: number, description: What reaches the wallet, in cedis. }
-
-  /api/account/subscriptions:
-    get:
-      operationId: listAccountSubscriptions
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: List my subscriptions
-      responses:
-        '200':
-          description: Subscriptions.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Subscription' }
-
-  /api/account/subscriptions/{id}:
-    get:
-      operationId: getAccountSubscription
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Get one of my subscriptions
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      responses:
-        '200':
-          description: Subscription.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Subscription' }
-
-  /api/account/subscriptions/{id}/cancel:
-    post:
-      operationId: cancelAccountSubscription
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Cancel one of my subscriptions
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                at_period_end: { type: boolean, default: true }
-                reason: { type: string }
-      responses:
-        '200':
-          description: Updated subscription.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Subscription' }
-
-  /api/account/subscriptions/{id}/change-plan:
-    post:
-      operationId: changeAccountSubscriptionPlan
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Change the plan of one of my subscriptions
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [plan_id]
-              properties:
-                plan_id: { type: string }
-                proration_mode: { type: string, enum: [credit_now, credit_next_invoice, none], default: credit_now }
-      responses:
-        '200':
-          description: Updated subscription.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Subscription' }
-
-  /api/account/subscriptions/{id}/upgrade-preview:
-    get:
-      operationId: previewAccountSubscriptionUpgrade
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Preview the proration for a plan change
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-        - { in: query, name: plan_id, required: true, schema: { type: string } }
-      responses:
-        '200':
-          description: Proration preview.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ProrationPreview' }
-
-  /api/account/subscriptions/{id}/seats:
-    get:
-      operationId: listAccountSubscriptionSeats
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: List seats on a multi-seat subscription
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      responses:
-        '200':
-          description: Seats.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/Seat' }
-  /api/account/subscriptions/{id}/seats/invite:
-    post:
-      operationId: inviteAccountSubscriptionSeat
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Invite someone to a seat
-      description: |
-        Only the primary subscriber can invite, only on an `active` or `trialing`
-        subscription, and only on a plan that allows more than one seat. The invitee
-        receives an email; the seat exists from this call, before they accept.
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email]
-              properties:
-                email: { type: string, format: email, example: friend@example.com }
-      responses:
-        '201':
-          description: The seat was created and the invitation sent.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  seat_id: { type: string }
-                  invite_email: { type: string, format: email }
-        '400':
-          description: |
-            `invalid_email` when the address is missing or malformed, `invalid_state`
-            when the subscription is not active or trialing, `not_family_plan` when the
-            plan allows only one seat, and `self_invite` when the address is the primary
-            subscriber's own.
         '403':
-          description: '`forbidden` — only the primary subscriber can invite seats.'
-        '404':
-          description: '`not_found` or `plan_not_found`.'
-
-  /api/account/subscriptions/{id}/seats/{seatId}:
-    delete:
-      operationId: removeAccountSubscriptionSeat
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Remove a seat
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-        - { in: path, name: seatId, required: true, schema: { type: string } }
-      responses:
-        '204': { description: Seat removed. }
-
-  /api/account/seats/accept:
-    post:
-      operationId: acceptSeatInvite
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Accept a seat invite
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [invite_token]
-              properties:
-                invite_token: { type: string }
-      responses:
-        '200':
-          description: Seat accepted.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Seat' }
-
-  /api/account/notifications:
-    get:
-      operationId: listAccountNotifications
-      tags: [Notifications (User)]
-      security: [{ userBearer: [] }]
-      summary: List my notifications
-      parameters:
-        - { in: query, name: status, schema: { type: string, enum: [all, read, unread], default: all } }
-        - { in: query, name: category, schema: { $ref: '#/components/schemas/NotificationCategory' } }
-        - { in: query, name: limit, schema: { type: integer, default: 50, maximum: 200 } }
-        - { in: query, name: cursor, schema: { type: string } }
-      responses:
-        '200':
-          description: Notifications.
+          description: >
+            `insufficient_scope` — the token lacks the `rewards:read` scope.
+            `access_denied` — machine-to-machine tokens are refused on every
+            `/api/account` route.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  items:
-                    type: array
-                    items: { $ref: '#/components/schemas/Notification' }
-                  next_cursor: { type: [string, "null"] }
+                  error: { type: string, example: insufficient_scope }
+                  error_description:
+                    type: string
+                    example: This endpoint needs the rewards:read scope.
 
-  /api/account/notifications/{id}:
-    get:
-      operationId: getAccountNotification
-      tags: [Notifications (User)]
-      security: [{ userBearer: [] }]
-      summary: Get one notification
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      responses:
-        '200':
-          description: Notification.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Notification' }
-    patch:
-      operationId: updateAccountNotification
-      tags: [Notifications (User)]
-      security: [{ userBearer: [] }]
-      summary: Mark notification read or unread
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                read: { type: boolean }
-      responses:
-        '200':
-          description: Updated notification.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Notification' }
-
-  /api/account/notifications/unread-count:
-    get:
-      operationId: getAccountNotificationUnreadCount
-      tags: [Notifications (User)]
-      security: [{ userBearer: [] }]
-      summary: Unread notification count
-      responses:
-        '200':
-          description: Count.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  count: { type: integer }
-
-  /api/account/notifications/mark-all-read:
-    post:
-      operationId: markAllAccountNotificationsRead
-      tags: [Notifications (User)]
-      security: [{ userBearer: [] }]
-      summary: Mark all notifications as read
-      responses:
-        '204': { description: Marked as read. }
-
-  /api/account/notification-preferences:
-    get:
-      operationId: getAccountNotificationPreferences
-      tags: [Notification Preferences]
-      security: [{ userBearer: [] }]
-      summary: Get my notification preferences
-      responses:
-        '200':
-          description: Preferences.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/NotificationPreference' }
-    put:
-      operationId: updateAccountNotificationPreferences
-      tags: [Notification Preferences]
-      security: [{ userBearer: [] }]
-      summary: Replace my notification preferences
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [preferences]
-              properties:
-                preferences:
-                  type: array
-                  items: { $ref: '#/components/schemas/NotificationPreference' }
-      responses:
-        '200':
-          description: Updated preferences.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: '#/components/schemas/NotificationPreference' }
-
-  /api/account/notification-preferences/default-events:
-    get:
-      operationId: listDefaultNotificationEvents
-      tags: [Notification Preferences]
-      security: [{ userBearer: [] }]
-      summary: List notification event types and their default surfaces
-      responses:
-        '200':
-          description: Defaults.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    event_type: { type: string }
-                    category: { $ref: '#/components/schemas/NotificationCategory' }
-                    default_surfaces:
-                      type: array
-                      items: { type: string, enum: [in_app, email, sms] }
-
-  /api/account/delete:
-    post:
-      operationId: requestAccountDelete
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Request account deletion (sends confirmation email)
-      responses:
-        '200':
-          description: A one-time code has been sent. The response says where.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  channel: { type: string, enum: [email, sms] }
-                  destination: { type: string, description: 'The masked address or number the code went to.' }
-  /api/account/delete/confirm:
-    post:
-      operationId: confirmAccountDelete
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Confirm account deletion
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [otp_code]
-              properties:
-                otp_code: { type: string, description: 'The code from the request step.' }
-      responses:
-        '200':
-          description: Account deleted.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: { type: boolean }
-                  message: { type: string }
-        '400': { description: '`otp_expired`, `otp_invalid` or `otp_max_attempts` — the one-time code was not accepted.' }
-  /api/account/summary:
-    get:
-      operationId: getAccountSummary
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Composite summary (profile + rewards + active subs)
-      responses:
-        '200':
-          description: Profile, verification state and security posture in one call.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  name: { type: [string, "null"] }
-                  email: { type: [string, "null"] }
-                  email_verified: { type: boolean }
-                  email_undeliverable: { type: boolean, description: 'True when mail to this address has hard-bounced and is suppressed.' }
-                  avatar_url: { type: [string, "null"] }
-                  phone: { type: [string, "null"] }
-                  phone_verified: { type: boolean }
-                  has_mfa: { type: boolean }
-                  session_count: { type: integer }
-                  password_last_changed: { type: [integer, "null"] }
-                  created_at: { type: integer }
-                  recent_sign_ins: { type: array, maxItems: 5, items: { type: object, additionalProperties: true } }
-  /api/account/activity:
-    get:
-      operationId: getAccountActivity
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: Recent activity log for my account
-      parameters:
-        - { in: query, name: page, schema: { type: integer, default: 1 } }
-        - { in: query, name: limit, schema: { type: integer, default: 20, maximum: 100 } }
-      responses:
-        '200':
-          description: Your own audit trail, newest first.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data: { type: array, items: { type: object, additionalProperties: true } }
-                  total: { type: integer }
-                  page: { type: integer }
-                  limit: { type: integer }
-                  has_more: { type: boolean }
-  /api/account/export:
-    get:
-      operationId: exportAccountData
-      tags: [Account Self-Service]
-      security: [{ userBearer: [] }]
-      summary: GDPR-style data export
-      responses:
-        '200':
-          description: >-
-            The full GDPR archive. Served as a download — the response carries
-            `Content-Disposition: attachment; filename="mgpass-data-<userId>.json"`.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  exported_at: { type: integer }
-                  user: { type: object, additionalProperties: true }
-                  identities: { type: array, items: { type: object, additionalProperties: true } }
-                  active_sessions: { type: array, items: { type: object, additionalProperties: true } }
-                  connected_apps: { type: array, items: { type: object, additionalProperties: true } }
-                  rewards: { type: object, additionalProperties: true }
-                  activity_log: { type: array, items: { type: object, additionalProperties: true } }
   # ─────────────────────────────────────────────────────────────────────────────
   # Applications (spine + capabilities)
   # ─────────────────────────────────────────────────────────────────────────────
@@ -5261,63 +4498,6 @@ components:
         id_token: { type: string }
         scope: { type: string }
 
-    UserProfile:
-      type: object
-      properties:
-        id: { type: string }
-        email: { type: string, format: email }
-        email_verified: { type: boolean }
-        phone: { type: [string, "null"] }
-        phone_verified: { type: boolean }
-        name: { type: [string, "null"] }
-        given_name: { type: [string, "null"] }
-        family_name: { type: [string, "null"] }
-        picture: { type: [string, "null"], format: uri }
-        locale: { type: [string, "null"] }
-        mfa_enabled: { type: boolean }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-
-    UserProfileUpdate:
-      type: object
-      properties:
-        name: { type: string }
-        given_name: { type: string }
-        family_name: { type: string }
-        phone: { type: string }
-        locale: { type: string }
-        picture: { type: string, format: uri }
-
-    Session:
-      type: object
-      properties:
-        id: { type: string }
-        device_info:
-          type: [object, 'null']
-          additionalProperties: true
-          description: Device details recorded at sign-in, returned parsed.
-        ip_address: { type: [string, 'null'] }
-        client_name:
-          type: string
-          description: Display name of the Application the session belongs to.
-        client_logo_url: { type: [string, 'null'] }
-        last_active_at: { type: integer, description: Unix epoch seconds. }
-        created_at: { type: integer, description: Unix epoch seconds. }
-
-    Identity:
-      type: object
-      properties:
-        id: { type: string }
-        provider: { type: string, example: google }
-        provider_user_id:
-          type: string
-          description: The user's id at that provider. Stable across sign-ins.
-        profile_data:
-          type: object
-          additionalProperties: true
-          description: The provider profile captured at link time, returned parsed. An empty object when none was stored.
-        created_at: { type: integer, description: Unix epoch seconds. }
-
     ConnectedApp:
       type: object
       properties:
@@ -5818,38 +4998,6 @@ components:
         status: { type: string, enum: [queued, sent, delivered, failed, suppressed] }
         delivered_at: { type: [string, "null"], format: date-time }
         failure_reason: { type: [string, "null"] }
-
-    Notification:
-      type: object
-      properties:
-        id: { type: string }
-        user_id: { type: string }
-        application_id: { type: [string, "null"] }
-        event_type: { type: string }
-        category: { $ref: '#/components/schemas/NotificationCategory' }
-        priority: { $ref: '#/components/schemas/NotificationPriority' }
-        title: { type: string }
-        body: { type: string }
-        action_url: { type: [string, "null"], format: uri }
-        metadata: { type: object, additionalProperties: true }
-        read: { type: boolean }
-        read_at: { type: [string, "null"], format: date-time }
-        deliveries:
-          type: array
-          items: { $ref: '#/components/schemas/NotificationDelivery' }
-        created_at: { type: string, format: date-time }
-
-    NotificationPreference:
-      type: object
-      properties:
-        event_type: { type: string }
-        category: { $ref: '#/components/schemas/NotificationCategory' }
-        surfaces:
-          type: object
-          properties:
-            in_app: { type: boolean }
-            email: { type: boolean }
-            sms: { type: boolean }
 
     NotificationTemplate:
       type: object

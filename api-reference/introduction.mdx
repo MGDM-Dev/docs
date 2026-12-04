@@ -18,7 +18,7 @@ mgPass uses three authentication methods. Each endpoint group below states which
 
 <CardGroup cols={3}>
   <Card title="OAuth Bearer access_token" icon="user">
-    End-user identity. Issued by the OAuth flows. Carries scopes — gates `/api/account/*` and userinfo.
+    End-user identity. Issued by the OAuth flows. Carries scopes — gates userinfo and the three rewards reads.
   </Card>
   <Card title="Admin Bearer token" icon="shield">
     Operator identity. Bearer token with the `mgpass:admin` scope. Gates the entire management API.
@@ -33,7 +33,7 @@ mgPass uses three authentication methods. Each endpoint group below states which
 <CodeGroup>
 
 ```bash User Bearer
-curl https://auth.mgpass.net/api/account/profile \
+curl https://auth.mgpass.net/userinfo \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
@@ -54,24 +54,19 @@ curl https://auth.mgpass.net/v1/plans \
 | Group | Base path | Auth | Purpose |
 |-------|-----------|------|---------|
 | Authentication | `/authorize`, `/token`, `/userinfo`, `/logout`, `/register`, `/.well-known/`, `/fedcm/` | none / OAuth | Authorize, token exchange, userinfo, OIDC discovery, JWKS, One Tap and FedCM (Chromium-only) |
-| Account (Self-Service) | `/api/account/` | User Bearer | Profile, sessions, identities |
 | User Management | `/api/users/` | Admin Bearer | CRUD users, sessions, identities, login history |
 | Applications | `/api/applications/` | Admin Bearer | Spine CRUD, OAuth/Rewards/Subscriptions/Payments capabilities, webhooks |
 | Subscriptions (Tenant API) | `/v1/` | X-API-Key | Plans, subscriptions, checkout sessions, promo codes |
 | Payments | `/v1/payments` | X-API-Key | One-off charges. Confirm by your own reference at `/v1/payments/by-reference/{reference}` |
 | Payout destinations | `/v1/payout-destinations` | X-API-Key | Where a payee's money settles. Resolve an account before saving it. Settleable banks and wallets at `/v1/banks` |
 | Subscriptions (Admin) | `/api/subscriptions/` | Admin Bearer | Operator views, sponsored subs, invoices, payments, refunds, stats |
-| Subscriptions (Account) | `/api/account/subscriptions/` | User Bearer | List, change, cancel, preview upgrade, manage seats |
-| Notifications (Account) | `/api/account/notifications/` | User Bearer | Inbox list, read/unread, mark-all-read |
-| Notification Preferences | `/api/account/notification-preferences/` | User Bearer | Per-event-type, per-surface preferences |
 | Roles & Permissions | `/api/roles/` | Admin Bearer | CRUD roles, assign to users |
 | API Resources | `/api/api-resources/` | Admin Bearer | CRUD resources and scopes |
 | Organizations | `/api/organizations/` | Admin Bearer | CRUD orgs, add members |
 | Audit Logs | `/api/audit/` | Admin Bearer | Search the audit trail |
 | Partner Events | `/api/partner/events` | X-API-Key | Publish reward events |
 | Partner Redemptions | `/api/partner/redemptions` | X-API-Key | Quote, reserve, commit, void order redemptions |
-| User Rewards | `/api/account/rewards/` | User Bearer | Balance, history, redemptions |
-| Cashback | `/api/account/cashback/` | User Bearer | Mobile-money redemption |
+| User Rewards | `/api/account/rewards/` | User Bearer | Balance, history, redemptions (needs the `rewards:read` scope) |
 | Admin — Rules / Redemptions / Ledger / Benefits | `/api/rewards/` | Admin Bearer | Operator rewards management |
 | Notification Templates | `/api/templates` | Admin Bearer | Read and update notification templates (no create or delete) |
 | Connectors | `/api/connectors` | Admin Bearer | Social, SMS, and email provider config |
@@ -79,6 +74,10 @@ curl https://auth.mgpass.net/v1/plans \
 | System Stats | `/api/stats` | Admin Bearer | Platform-wide usage metrics |
 | Hosted checkout | `/checkout/{sessionId}` | none | Public checkout pages — redirect users, no server-side call |
 | SDK bundles | `/sdk/checkout.js`, `/sdk/onetap.js` | none | Public browser bundles — load via script tag |
+
+<Note>
+  `/api/account` is the account portal's own API and is not available to partner apps — calls made with another app's user token are refused with 403. The only exception is the three User Rewards reads above, which need the `rewards:read` scope (an mgPass admin grants it to your application; request it at `/authorize`). For everything else, send the user to the [account portal](https://mgpass.net), or call the tenant API (`/v1/*`, `/api/partner/*`) from your server.
+</Note>
 
 ## Money and currency
 

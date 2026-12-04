@@ -11,35 +11,26 @@ Users can convert their points to mobile money (GHS) sent directly to their phon
 
 ```mermaid
 sequenceDiagram
-    participant User as User/App
-    participant API as mgPass API
+    participant User as User
+    participant Portal as Account portal (mgpass.net)
     participant Engine as Cashback Engine
     participant Payment as Payment Provider
 
-    User->>API: POST /api/account/cashback/redeem
-    API->>Engine: Validate + fraud checks
+    User->>Portal: Redeem cashback
+    Portal->>Engine: Validate + fraud checks
     Engine->>Engine: Calculate amount (points * rate - fees)
-    Engine->>API: Create redemption (status: pending)
-    API->>Payment: Send cashback request
-    API->>User: { redemption_id, status: "pending", net_amount }
-    Payment->>API: POST /api/cashback/callback (processed/rejected)
-    API->>Engine: Update status, refund if rejected
+    Engine->>Portal: Create redemption (status: pending)
+    Portal->>Payment: Send cashback request
+    Portal->>User: { redemption_id, status: "pending", net_amount }
+    Payment->>Portal: POST /api/cashback/callback (processed/rejected)
+    Portal->>Engine: Update status, refund if rejected
 ```
 
-## Initiating a Cashback
+## Initiating a cashback
 
-```bash
-curl -X POST https://auth.mgpass.net/api/account/cashback/redeem \
-  -H "Authorization: Bearer USER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "points": 1000,
-    "phone_number": "+233241234567",
-    "network": "mtn"
-  }'
-```
+The user redeems cashback in the [account portal](https://mgpass.net). There is no partner-facing endpoint for this — cashback redemption belongs to the portal, and its API refuses calls from other apps.
 
-### Response
+### What a redemption carries
 
 ```json
 {
@@ -135,11 +126,15 @@ On `rejected` status, points are automatically refunded to the user's balance.
   The callback endpoint is unauthenticated. In production, implement IP allowlisting for your payment provider.
 </Warning>
 
-## Tracking Redemptions
+## Tracking redemptions
 
 Users can check their redemption history:
 
 ```bash
 curl https://auth.mgpass.net/api/account/rewards/redemptions \
-  -H "Authorization: Bearer USER_TOKEN"
+  -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
+
+<Info>
+  The token must carry the `rewards:read` scope. An mgPass admin grants it to your application on request — then request it at `/authorize`. See [Get Redemptions](/api-reference/user-rewards/get-redemptions).
+</Info>

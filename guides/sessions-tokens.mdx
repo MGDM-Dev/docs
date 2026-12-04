@@ -96,19 +96,9 @@ mgPass implements refresh token rotation for security:
 
 ## Session Revocation
 
-### User Self-Service
+### User self-service
 
-Users can view and revoke their own sessions from the account portal:
-
-```bash
-# List own sessions
-curl https://auth.mgpass.net/api/account/sessions \
-  -H "Authorization: Bearer USER_TOKEN"
-
-# Revoke a session
-curl -X POST https://auth.mgpass.net/api/account/sessions/sess_abc123/revoke \
-  -H "Authorization: Bearer USER_TOKEN"
-```
+Users view and revoke their own sessions from the [account portal](https://mgpass.net). The session endpoints are portal-only and refuse calls from other apps.
 
 ### Admin Revocation
 

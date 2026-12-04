@@ -32,7 +32,7 @@ If your key is compromised, rotate it from the [developer console](https://conso
 
 ## User Bearer Token (OAuth 2.0)
 
-For **user-facing apps** displaying balance, history, and initiating redemptions.
+For **user-facing apps** displaying balance, history, and redemptions. (Users initiate redemptions themselves in the [account portal](https://mgpass.net).)
 
 Users authenticate through mgPass OAuth 2.0 / OIDC and receive an access token. Pass it as a Bearer token:
 
@@ -40,6 +40,10 @@ Users authenticate through mgPass OAuth 2.0 / OIDC and receive an access token. 
 curl https://auth.mgpass.net/api/account/rewards \
   -H "Authorization: Bearer eyJhbGciOiJFUzI1NiIs..."
 ```
+
+<Info>
+  These calls need the `rewards:read` scope on the token. An mgPass admin grants it to your application on request — then add it to `scope` at `/authorize`, as below. Calls without the scope are allowed during a transition period, then refused with 403 `insufficient_scope`.
+</Info>
 
 ### Getting a User Token
 
@@ -50,7 +54,7 @@ https://auth.mgpass.net/authorize?
   client_id=YOUR_CLIENT_ID&
   response_type=code&
   redirect_uri=https://yourapp.com/callback&
-  scope=openid+profile+email&
+  scope=openid+profile+email+rewards:read&
   state=random_state_value
 ```
 
@@ -66,6 +70,7 @@ Request scopes as a space-delimited list in the `scope` parameter (URL-encoded a
 | `profile` | Name + avatar in the ID token / userinfo. |
 | `email` | Email + verification status. |
 | `phone` | Phone number + verification status. |
+| `rewards:read` | Read the user's balance, points history, and redemptions. An mgPass admin grants it to your application on request. |
 | `offline_access` | **A refresh token.** Omit this and you only get a short-lived access token — no way to refresh it. This is the single most common integration mistake; if your server-side app "logs the user out after an hour," you forgot `offline_access`. |
 
 <Warning>

@@ -6,7 +6,7 @@ api: "POST /v1/subscriptions/{id}/change-plan"
 
 Switches the subscription to `new_plan_id`. Both plans must belong to the same application. The charge is **prorated** against unused time on the current plan: `charge_amount = max(0, new_plan.price − credit_for_unused_time)`. If a card authorization is on file and `charge_amount > 0`, the card is charged immediately.
 
-For a read-only quote of the credit + charge before committing, use [Preview upgrade](/api-reference/subscriptions-account/preview-upgrade) on the account-scoped API.
+There is no tenant-facing proration preview — the quote endpoint is portal-only. Show the user an estimate from the proration math in [Plan changes](/guides/subscriptions/changes) before committing.
 
 Requires the `X-API-Key` header with a Subscriptions capability key.
 

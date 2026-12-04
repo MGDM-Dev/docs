@@ -6,7 +6,7 @@ sidebarTitle: "Notification inbox"
 
 The notification inbox is the canonical, in-app record of every notification mgPass emits for a user — email, SMS, in-app, and (soon) push. Even if the user opted out of email for a given event, the notification still lands in the inbox so they can find it later. The inbox is the source of truth; the surfaces are how it reaches the user in the moment.
 
-This guide covers the model. For the wire shapes see the [Notifications API reference](/api-reference/notifications-account/list-notifications), and for opt-in / opt-out behavior see the [Notification preferences guide](/guides/notification-preferences).
+This guide covers the model. Users read and manage the inbox in the [account portal](https://mgpass.net) — the inbox API is portal-only — and opt-in / opt-out behavior is in the [Notification preferences guide](/guides/notification-preferences).
 
 ## The model
 
@@ -42,11 +42,11 @@ Every notification has four orthogonal facets:
 
 The inbox tracks per-user UI state independently of delivery state. A notification can be:
 
-- **Unread** — the default after insert. Counted by [Get unread count](/api-reference/notifications-account/get-unread-count) for the badge.
+- **Unread** — the default after insert. The portal counts these for the badge.
 - **Read** — the user opened it (or hit "mark all read"). The read timestamp is stamped.
-- **Archived** — the user dismissed it from the default view. Archived rows are hidden from [List my notifications](/api-reference/notifications-account/list-notifications) unless you pass `include_archived=1`.
+- **Archived** — the user dismissed it from the default view. Archived rows stay hidden unless the user asks to include them.
 
-Use [Update notification](/api-reference/notifications-account/update-notification) to toggle these. [Mark all as read](/api-reference/notifications-account/mark-all-read) is the bulk path.
+The user toggles these in the portal; "Mark all read" is the bulk path.
 
 ## Filter pills in the account portal
 
@@ -60,11 +60,11 @@ The account portal UI at `mgpass.net` renders the inbox with five filter pills a
 | Activity | `category=activity` | Rewards, seat invites |
 | Marketing | `category=marketing` | Announcements + promos |
 
-Tenants building their own inbox UI should mirror this shape — it maps 1:1 to the query parameters on [List my notifications](/api-reference/notifications-account/list-notifications).
+The inbox API behind these pills is portal-only — tenants learn about subscription state from [webhooks](/guides/subscriptions/webhooks) instead.
 
 ## Per-surface delivery
 
-A single notification can fan out to multiple surfaces (email + SMS, for example). The aggregate `status` on the notification row tells you the rollup; for per-surface detail use [Get notification](/api-reference/notifications-account/get-notification), which returns a `deliveries` sub-resource:
+A single notification can fan out to multiple surfaces (email + SMS, for example). The aggregate `status` on the notification row tells you the rollup; for per-surface detail the portal shows a `deliveries` sub-resource:
 
 ```json
 {
@@ -86,22 +86,22 @@ Tenants can emit their own notifications into the user's inbox via the tenant-fa
 **Use this for activity-style notifications** — "New article published," "Your video finished processing," "Friend joined a group." For subscription state transitions (created, renewed, payment failed) you don't need to emit anything — mgPass writes those notifications automatically as part of the subscription lifecycle, and you receive them as [subscription webhooks](/guides/subscriptions/webhooks) on your endpoint.
 </Note>
 
-## Walkthrough — building an inbox
+## Walkthrough — the portal inbox
 
 <Steps>
-  <Step title="Show the badge">
-    Poll [Get unread count](/api-reference/notifications-account/get-unread-count) on app focus and after every mutation. Cache for a few seconds on the client.
+  <Step title="Badge">
+    The portal shows an unread-count badge, refreshed on app focus and after every change.
   </Step>
-  <Step title="Render the list">
-    Call [List my notifications](/api-reference/notifications-account/list-notifications) with the user's active filter. Render `subject` and `preview_text` directly — they're cached for exactly this reason.
+  <Step title="List">
+    Notifications render with their cached `subject` and `preview_text`, filtered by the pills above.
   </Step>
   <Step title="Expand a row">
-    Hit [Get notification](/api-reference/notifications-account/get-notification) for the full `data` payload and per-surface `deliveries`. Mark read in the same flow with [Update notification](/api-reference/notifications-account/update-notification) — `{ "read": true }`.
+    Opening a notification shows the full `data` payload and per-surface `deliveries`, and marks it read.
   </Step>
-  <Step title="Offer bulk actions">
-    Wire "Mark all read" to [Mark all as read](/api-reference/notifications-account/mark-all-read), and "Archive" to PATCH with `{ "archived": true }`.
+  <Step title="Bulk actions">
+    "Mark all read" clears the badge; "Archive" dismisses rows from the default view.
   </Step>
-  <Step title="Honor preferences">
-    Link out to the preferences screen documented in the [Notification preferences guide](/guides/notification-preferences) so users can opt out of categories or surfaces.
+  <Step title="Preferences">
+    The inbox links out to the preferences screen documented in the [Notification preferences guide](/guides/notification-preferences) so users can opt out of categories or surfaces.
   </Step>
 </Steps>

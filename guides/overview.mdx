@@ -114,7 +114,7 @@ mgPass uses three authentication methods. Pick by who the caller is:
 
 <AccordionGroup>
   <Accordion title="OAuth Bearer access_token — end users">
-    Issued by the OAuth flows. Carries user identity and scopes. Use for account self-service endpoints (`/api/account/*`), userinfo, and any user-scoped action your app performs on the user's behalf.
+    Issued by the OAuth flows. Carries user identity and scopes. Use for userinfo, the rewards reads (`GET /api/account/rewards`, `/history`, `/redemptions` — these need the `rewards:read` scope), and any user-scoped action your app performs on the user's behalf. The rest of the account API is the portal's own and refuses other apps.
   </Accordion>
   <Accordion title="Admin Bearer token — operators">
     A bearer token issued to admin users via the OAuth flow with the `mgpass:admin` scope. Required for the entire management API: `/api/applications/*`, `/api/users`, `/api/subscriptions/*`, `/api/rewards/*`, audit logs, and so on.

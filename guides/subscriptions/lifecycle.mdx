@@ -98,7 +98,7 @@ If the grace window expires without a successful charge, the subscription transi
 
 ## Dunning notifications
 
-Every state transition triggers a notification through the notification engine — email by default, SMS for critical events, and an in-app entry. See [Notifications](/guides/webhooks-identity) and the user notification preferences endpoint for the full surface map. Default schedule:
+Every state transition triggers a notification through the notification engine — email by default, SMS for critical events, and an in-app entry. See [Notifications](/guides/webhooks-identity) and the [Notification preferences guide](/guides/notification-preferences) for the full surface map. Default schedule:
 
 | Event | Channel(s) |
 |---|---|
@@ -132,7 +132,7 @@ A `cancelled` subscription cannot be reactivated directly — the user creates a
 
 ## Cancellation semantics
 
-`POST /api/account/subscriptions/:id/cancel` defaults to "cancel at period end" — the user keeps access through the period they paid for, no refund. Pass `immediate: true` to revoke entitlement now (no refund either; for refunds use the admin endpoint).
+Cancelling from the subscription page in the [account portal](https://mgpass.net) defaults to "cancel at period end" — the user keeps access through the period they paid for, no refund. The portal also offers immediate cancellation, which revokes entitlement now (no refund either; for refunds use the admin endpoint). From your server, use [`POST /v1/subscriptions/{id}/cancel`](/api-reference/subscriptions-tenant/cancel-subscription).
 
 `subscription.cancelled` fires immediately in both cases; `subscription.expired` fires when the period boundary is reached.
 

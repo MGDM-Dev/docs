@@ -13,7 +13,7 @@ Every write endpoint that creates or charges accepts an `Idempotency-Key` header
 ### Contract
 
 - **Header.** `Idempotency-Key: <key>`. 1–255 printable ASCII characters. UUIDv4 is the recommended shape; any opaque value of yours will do.
-- **Scope.** Keys are scoped to the actor — your application id for tenant API calls (`X-API-Key`), the user id for account-bearer calls, the admin user id for admin-bearer calls. Two different applications can use the same key without colliding.
+- **Scope.** Keys are scoped to the actor — your application id for tenant API calls (`X-API-Key`), the admin user id for admin-bearer calls. Two different applications can use the same key without colliding.
 - **TTL.** 24 hours. After that the key is swept by a daily cron and the next request with the same key is treated as fresh.
 - **Replay match.** mgPass stores a SHA-256 of the original request body. A subsequent request with the same key **and the same body** returns the original response unchanged and adds an `Idempotent-Replayed: true` response header (Stripe convention).
 - **Body mismatch.** Same key, different body returns **409 `idempotency_key_conflict`** — your retry sent something different than the original. Either reuse the original body or pick a fresh key.
@@ -27,7 +27,6 @@ Every write endpoint that creates or charges accepts an `Idempotency-Key` header
 | `POST /v1/subscriptions` | Dedup the server-side subscription create. |
 | `POST /v1/notifications` | Replays return the cached `notification_id` with `idempotent_replay: true`. |
 | `POST /api/partner/events` | Dedup the partner event publish. |
-| `POST /api/account/cashback/redeem` | Account-scoped; prevents double-spend on retry. |
 | `POST /api/subscriptions/:id/refund` | Admin-scoped; defense-in-depth on top of refund-row uniqueness. |
 
 ### Examples

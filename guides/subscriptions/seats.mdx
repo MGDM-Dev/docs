@@ -36,16 +36,7 @@ The owner is always the user the subscription was created for (the `user_id` on 
 
 ## Inviting a seat
 
-The owner generates an invite token via the account portal or API:
-
-```bash
-curl -X POST https://auth.mgpass.net/api/account/subscriptions/sub_xxx/seats/invites \
-  -H "Authorization: Bearer <owner_access_token>" \
-  -H "Content-Type: application/json" \
-  -d '{ "email": "partner@example.com" }'
-```
-
-Response:
+The owner invites from the [account portal](https://mgpass.net). The portal creates an invite token and, when the owner provides an email, emails the magic link automatically:
 
 ```json
 {
@@ -56,7 +47,7 @@ Response:
 }
 ```
 
-mgPass emails the invitee the magic link automatically when you provide an `email`. You can also generate a token without an email and deliver the magic link yourself.
+The owner can also generate a token without an email and deliver the magic link themselves.
 
 Invites:
 
@@ -84,26 +75,13 @@ If the seat count is already full at accept time, the endpoint returns 409 `seat
 
 ## Removing seats
 
-Owners can remove any member; members can leave on their own.
-
-```bash
-# Owner removes a member
-curl -X DELETE https://auth.mgpass.net/api/account/subscriptions/sub_xxx/seats/seat_yyy \
-  -H "Authorization: Bearer <owner_access_token>"
-
-# Member leaves themselves
-curl -X DELETE https://auth.mgpass.net/api/account/subscriptions/sub_xxx/seats/me \
-  -H "Authorization: Bearer <member_access_token>"
-```
+Owners remove a member, and members leave on their own, from the [account portal](https://mgpass.net).
 
 On removal, the seat row is deleted and the member's next JWT no longer carries the plan claim. The seat slot opens immediately for a new invite.
 
 ## Listing seats
 
-```bash
-curl https://auth.mgpass.net/api/account/subscriptions/sub_xxx/seats \
-  -H "Authorization: Bearer <owner_access_token>"
-```
+The owner sees seats, members, and pending invites in the [account portal](https://mgpass.net). A subscription with members looks like this:
 
 ```json
 {
@@ -138,7 +116,7 @@ curl https://auth.mgpass.net/api/account/subscriptions/sub_xxx/seats \
 
 Every accepted seat — owner included — gets the plan's entitlement via their own JWT. The claim shape doesn't carry a "seat owner" flag; from your backend's perspective each user just has the plan.
 
-If you need to know whether a user is the owner or a member, query the seats endpoint or check the `subscription.owner_id` field via the management API. Most operators don't need to distinguish — the plan is the plan.
+If you need to know whether a user is the owner or a member, check the `subscription.owner_id` field via the management API. Most operators don't need to distinguish — the plan is the plan.
 
 ## Downsizing max_seats
 
@@ -146,6 +124,6 @@ If you reduce `max_seats` on a plan that has subscriptions already over the new 
 
 ## Webhooks
 
-Multi-seat subscriptions emit the same `subscription.*` events as solo subscriptions — the owner is the `user_id` on every payload. Seat-specific events aren't sent by default; if you need to track joins/leaves, build off the account portal events or poll the seats endpoint.
+Multi-seat subscriptions emit the same `subscription.*` events as solo subscriptions — the owner is the `user_id` on every payload. Seat-specific events aren't sent by default; if you need to track joins/leaves, build off the account portal events.
 
 Future iterations may add `subscription.seat_added` and `subscription.seat_removed` events. Track the PRD for status.

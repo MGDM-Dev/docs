@@ -7,6 +7,10 @@ The signed-in user's points, tier, and what the balance is worth. One call for a
 
 Requires an OAuth access token for the user.
 
+<Info>
+  The token must carry the `rewards:read` scope. An mgPass admin grants the scope to your application on request — then include it in `scope` at `/authorize` (`scope=openid profile rewards:read`). Request it only after the grant: until then `/authorize` refuses the whole sign-in with `invalid_scope`. Existing sessions do not gain the scope when they refresh, so each user picks it up at their next sign-in. Calls without the scope are allowed during a transition period, then refused with 403 `insufficient_scope`.
+</Info>
+
 <Warning>
   Read `redemption.value` rather than multiplying points by a rate of your own. The rate is per tier and set by mgPass operators — three mgTix clients each invented a different one before this field existed, and none of them matched.
 </Warning>
@@ -70,6 +74,7 @@ Requires an OAuth access token for the user.
 | Status | Code | When |
 |--------|------|------|
 | 401 | `unauthorized` | Missing or invalid access token. |
+| 403 | `insufficient_scope` | The token lacks the `rewards:read` scope. |
 
 <CodeGroup>
 

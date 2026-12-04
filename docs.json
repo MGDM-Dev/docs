@@ -137,30 +137,6 @@
             ]
           },
           {
-            "group": "Account (Self-Service)",
-            "pages": [
-              "api-reference/account/get-profile",
-              "api-reference/account/update-profile",
-              "api-reference/account/list-sessions",
-              "api-reference/account/revoke-session",
-              "api-reference/account/list-identities",
-              "api-reference/account/start-phone",
-              "api-reference/account/verify-phone",
-              "api-reference/account/change-account-password",
-              "api-reference/account/confirm-account-delete",
-              "api-reference/account/disable-account-mfa",
-              "api-reference/account/export-account-data",
-              "api-reference/account/get-account-activity",
-              "api-reference/account/get-account-summary",
-              "api-reference/account/list-account-connected-apps",
-              "api-reference/account/request-account-delete",
-              "api-reference/account/revoke-account-connected-app",
-              "api-reference/account/setup-account-mfa",
-              "api-reference/account/unlink-account-identity",
-              "api-reference/account/verify-account-mfa"
-            ]
-          },
-          {
             "group": "User Management",
             "pages": [
               "api-reference/user-management/list-users",
@@ -274,38 +250,6 @@
             ]
           },
           {
-            "group": "Subscriptions (Account)",
-            "pages": [
-              "api-reference/subscriptions-account/list-my-subscriptions",
-              "api-reference/subscriptions-account/get-my-subscription",
-              "api-reference/subscriptions-account/change-my-plan",
-              "api-reference/subscriptions-account/preview-upgrade",
-              "api-reference/subscriptions-account/cancel-my-subscription",
-              "api-reference/subscriptions-account/list-seats",
-              "api-reference/subscriptions-account/invite-seat",
-              "api-reference/subscriptions-account/accept-seat-invite",
-              "api-reference/subscriptions-account/remove-seat"
-            ]
-          },
-          {
-            "group": "Notifications (Account)",
-            "pages": [
-              "api-reference/notifications-account/list-notifications",
-              "api-reference/notifications-account/get-notification",
-              "api-reference/notifications-account/get-unread-count",
-              "api-reference/notifications-account/update-notification",
-              "api-reference/notifications-account/mark-all-read"
-            ]
-          },
-          {
-            "group": "Notification Preferences",
-            "pages": [
-              "api-reference/notification-preferences/list-default-events",
-              "api-reference/notification-preferences/get-preferences",
-              "api-reference/notification-preferences/set-preferences"
-            ]
-          },
-          {
             "group": "Roles & Permissions",
             "pages": [
               "api-reference/roles/list-roles",
@@ -373,14 +317,12 @@
             "pages": [
               "api-reference/user-rewards/get-balance",
               "api-reference/user-rewards/get-history",
-              "api-reference/user-rewards/get-redemptions",
-              "api-reference/user-rewards/redeem-catalog-item"
+              "api-reference/user-rewards/get-redemptions"
             ]
           },
           {
             "group": "Cashback",
             "pages": [
-              "api-reference/cashback/redeem-cashback",
               "api-reference/cashback/callback"
             ]
           },

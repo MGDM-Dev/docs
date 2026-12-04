@@ -1,6 +1,6 @@
 ---
 title: "Plan changes"
-description: "Upgrades, downgrades, and the proration math behind the upgrade-preview endpoint."
+description: "Upgrades, downgrades, and the proration math behind plan changes."
 sidebarTitle: "Plan changes"
 ---
 
@@ -8,12 +8,7 @@ A plan change moves an active subscription onto a different plan mid-period. The
 
 ## Preview before commit
 
-Always preview before committing the change. The preview endpoint returns the full breakdown so you can show the user exactly what they'll be charged.
-
-```
-GET /api/account/subscriptions/:id/upgrade-preview?new_plan_id=pln_yyy
-Authorization: Bearer <user_access_token>
-```
+The user previews and confirms a plan change in the [account portal](https://mgpass.net) — the preview and change-plan endpoints are portal-only and refuse other apps. The preview returns the full breakdown so the user sees exactly what they'll be charged.
 
 ### Response
 
@@ -61,21 +56,15 @@ Authorization: Bearer <user_access_token>
   ```
 </ResponseField>
 
-### Example
+### Committing from your server
+
+To move a subscriber yourself, call the tenant endpoint with your Subscriptions capability key. The charge is prorated automatically — see [Change plan](/api-reference/subscriptions-tenant/change-plan).
 
 ```typescript
-const res = await fetch(
-  `https://auth.mgpass.net/api/account/subscriptions/${id}/upgrade-preview?new_plan_id=pln_yyy`,
-  { headers: { Authorization: `Bearer ${accessToken}` } }
-);
-const preview = await res.json();
-
-// Render confirmation UI showing preview.breakdown,
-// then on confirm:
-await fetch(`https://auth.mgpass.net/api/account/subscriptions/${id}/change-plan`, {
+await fetch(`https://auth.mgpass.net/v1/subscriptions/${id}/change-plan`, {
   method: "POST",
   headers: {
-    Authorization: `Bearer ${accessToken}`,
+    "X-API-Key": subsApiKey,
     "Content-Type": "application/json",
   },
   body: JSON.stringify({ new_plan_id: "pln_yyy" }),
@@ -122,11 +111,11 @@ If `credit_minor > new_charge_minor` (e.g. downgrading mid-period), `net_charge_
   A future iteration may add a credit-bank to carry forward — track the [PRD §14](https://docs.mgpass.net) for status.
 </Warning>
 
-If you want to avoid surprising users, surface this clearly in your UI when `preview.net_charge_minor === 0` and `preview.credit_minor > preview.new_charge_minor`.
+The portal surfaces this in its confirmation screen when the preview shows `net_charge_minor === 0` with `credit_minor > new_charge_minor`.
 
 ## Cross-currency changes
 
-Both plans must share a currency. The preview endpoint returns 400 `currency_mismatch` if you try to preview an upgrade from a `GHS` plan to a `USD` plan (or vice versa). To switch currencies, cancel the existing subscription and create a new one through checkout — the user picks the new plan and pays from scratch with no proration.
+Both plans must share a currency. A preview returns 400 `currency_mismatch` when the plans differ (`GHS` to `USD`, or vice versa). To switch currencies, cancel the existing subscription and create a new one through checkout — the user picks the new plan and pays from scratch with no proration.
 
 ## Same-plan changes
 

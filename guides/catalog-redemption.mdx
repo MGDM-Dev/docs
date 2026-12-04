@@ -9,29 +9,17 @@ The rewards catalog contains items that users can redeem with their points -- me
 
 ## Browsing the Catalog
 
-Users see available catalog items through your app:
-
-```bash
-curl https://auth.mgpass.net/api/account/rewards/catalog \
-  -H "Authorization: Bearer USER_TOKEN"
-```
+Users browse and redeem catalog items in the [account portal](https://mgpass.net). There is no partner-facing endpoint for this — the account rewards endpoints belong to the portal and refuse calls from other apps.
 
 Each item includes eligibility info -- some items are restricted to specific tiers or roles.
 
-## Redeeming an Item
+## Redeeming an item
 
-```bash
-curl -X POST https://auth.mgpass.net/api/account/rewards/redeem \
-  -H "Authorization: Bearer USER_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "reward_id": "rwd_abc123"
-  }'
-```
+The user picks an item in the portal and confirms. Nothing for your app to call.
 
 ### Validation
 
-Before redemption, the API checks:
+Before redemption, the portal checks:
 
 - User has enough points
 - Item is active and within valid dates
@@ -39,7 +27,7 @@ Before redemption, the API checks:
 - Stock is available (if limited quantity)
 - User hasn't exceeded `max_per_user` limit
 
-### Response
+### What a redemption carries
 
 ```json
 {

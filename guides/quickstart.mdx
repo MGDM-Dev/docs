@@ -69,6 +69,10 @@ curl https://auth.mgpass.net/api/account/rewards \
 }
 ```
 
+<Info>
+  The token for this call must carry the `rewards:read` scope. An mgPass admin grants it to your application on request — then request it at `/authorize`. See [Authentication](/guides/authentication#scopes).
+</Info>
+
 ## What Happens Behind the Scenes
 
 When you publish an event:

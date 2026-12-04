@@ -202,7 +202,9 @@ screen, an account page — read `redemption` from
 [`GET /api/account/rewards`](/api-reference/user-rewards/get-balance) rather than
 quoting a fake order. It carries the same per-tier `rate`, the `min_points`
 floor, and the cedi `value` of the whole balance, and it is null when the tier
-has no active config.
+has no active config. The user's token needs the `rewards:read` scope for this
+call — an mgPass admin grants it to your application, then request it at
+`/authorize`.
 
 ## Refunds
 

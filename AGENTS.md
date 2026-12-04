@@ -108,7 +108,7 @@ Cross-link aggressively. The first mention of a concept on any page should link 
 - **Admin console internals** (screen-by-screen walkthroughs of admin.mgpass.net) belong in the admin runbook, not here. Document admin **API endpoints** freely.
 - **Internal D1 schema** belongs in the platform repo's `CLAUDE.md`. This site describes the API contract, not the database.
 - **Auth methods on the API** — three of them, document the right one per endpoint:
-  - **OAuth Bearer access_token** — account self-service (`/api/account/*`), userinfo, OAuth grants
+  - **OAuth Bearer access_token** — userinfo, OAuth grants, and the three rewards reads (the rest of the account routes are portal-only)
   - **Admin Bearer token** — management API (`/api/applications`, `/api/users`, `/api/subscriptions`, `/api/rewards/*`, etc.)
   - **X-API-Key** — tenant-facing v1 API (`/v1/checkout`, `/v1/plans`, `/v1/subscriptions`, `/v1/promo-codes`, `/v1/notifications`, `/api/partner/events`)
 
