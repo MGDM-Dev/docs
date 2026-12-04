@@ -274,7 +274,7 @@ Active users who interact with any mgPass-connected application at least once ev
   </Accordion>
 
   <Accordion title="Register post-logout URIs">
-    Configure your application's `post_logout_redirect_uris` in the mgPass developer console. At logout, mgPass identifies your app from the `id_token_hint` **or** a `client_id` query parameter, and only redirects to a `post_logout_redirect_uri` that **exactly matches** a registered value (trailing-slash differences are tolerated). An unregistered or unidentified URI returns a plain "logged out" response instead of redirecting — this prevents open-redirect abuse.
+    Register your app's post-logout URIs in its `post_logout_uris` list. The developer console doesn't edit this list yet, so ask mgPass to register them. At logout, mgPass identifies your app from the `id_token_hint` **or** a `client_id` query parameter, and only redirects to a `post_logout_redirect_uri` that **exactly matches** a registered value (trailing-slash differences are tolerated). An unregistered or unidentified URI returns a plain "logged out" response instead of redirecting — this prevents open-redirect abuse.
   </Accordion>
 </AccordionGroup>
 
