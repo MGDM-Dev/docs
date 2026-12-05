@@ -56,7 +56,14 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 </ParamField>
 
 <ParamField body="metadata" type="object">
-  Arbitrary JSON stored on the session row and propagated to the resulting subscription.
+  A JSON object stored on the session and returned by [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session). It is not copied onto the resulting subscription.
+
+  Some keys are mgPass's own and are refused. The error's `details.field` reads `metadata.<key>` and never echoes the value:
+
+  - any key beginning `momo_` → **400 `payment_method_requires_checkout`**. mgPass stores the wallet the subscriber types at checkout there.
+  - `pending_verify_reference` → **400 `reserved_metadata_key`**. mgPass records there a payment it is still confirming.
+
+  Keys are compared without letter case.
 </ParamField>
 
 ## Response
@@ -77,6 +84,8 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 |--------|------|------|
 | 400 | `invalid_request` | Missing `plan_id` or `success_url`, or `mode` is not `hosted`/`embedded`. |
 | 400 | `annual_requires_card` | `interval=annual` + `payment_provider=hubtel`. Annual plans are card-only until mobile money recurring billing ships. |
+| 400 | `payment_method_requires_checkout` | A `metadata` key begins `momo_`. `details.field` names it. |
+| 400 | `reserved_metadata_key` | `metadata` contains `pending_verify_reference`. `details.field` names it. |
 | 400 | `no_widget_origins` | `mode=embedded` but the subscriptions capability has no `allowed_widget_origins` configured. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Plan doesn't exist or belongs to a different application. |

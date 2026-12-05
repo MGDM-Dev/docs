@@ -4,7 +4,7 @@ description: "Fetch a single subscription owned by the calling application."
 api: "GET /v1/subscriptions/{id}"
 ---
 
-Returns the full subscription row. The subscription must belong to the application keyed by `X-API-Key` — otherwise a `404` is returned.
+Returns the subscription in the shape described in [List subscriptions](/api-reference/subscriptions-tenant/list-subscriptions). Payment handles (card authorization codes, provider subscription codes and tokens, mobile money numbers) are never returned; `payment_method` says how the subscription renews instead. The subscription must belong to the application keyed by `X-API-Key` — otherwise a `404` is returned.
 
 Requires the `X-API-Key` header with a Subscriptions capability key.
 
