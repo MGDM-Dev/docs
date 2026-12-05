@@ -209,6 +209,25 @@ Fires when the subscription is cancelled — from the account portal, through th
 }
 ```
 
+### `subscription.resumed`
+
+Fires when a scheduled cancellation is taken back — through [`POST /v1/subscriptions/{id}/resume`](/api-reference/subscriptions-tenant/resume-subscription) or by the subscriber in the account portal. The subscription renews normally at period end.
+
+```json
+{
+  "event_type": "subscription.resumed",
+  "data": {
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "user_id":         "usr_abc123",
+    "plan_id":         "plan_pro_monthly",
+    "application_id":  "app_3news",
+    "resumed_by":      "application:app_3news"
+  }
+}
+```
+
+`resumed_by` is `application:<application_id>` when the tenant resumed it, or `user:<user_id>` when the subscriber did it in the account portal.
+
 ### `subscription.expired`
 
 Fires when a subscription cancelled at period end reaches its end, or when a [sponsored](/guides/subscriptions/sponsored) subscription reaches its end. Terminal — no further events follow.
@@ -290,6 +309,7 @@ This also keeps the event count low — operators have one handler for any plan 
 | Retries exhausted | `subscription.unpaid` |
 | Payment brings `past_due` / `unpaid` back to `active` | `subscription.activated` |
 | User clicks Cancel | `subscription.cancelled` |
+| Scheduled cancellation taken back (API or portal) | `subscription.resumed` |
 | Grace period expires while unpaid | `subscription.cancelled` |
 | Cancelled sub reaches period end | `subscription.expired` |
 | Plan change committed | `subscription.plan_changed` |

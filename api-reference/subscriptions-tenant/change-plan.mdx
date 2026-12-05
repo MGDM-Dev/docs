@@ -4,11 +4,21 @@ description: "Move a subscription to a different plan on the same application."
 api: "POST /v1/subscriptions/{id}/change-plan"
 ---
 
-Switches the subscription to `new_plan_id`. Both plans must belong to the same application. The charge is **prorated** against unused time on the current plan: `charge_amount = max(0, new_plan.price − credit_for_unused_time)`. If a card authorization is on file and `charge_amount > 0`, the card is charged immediately.
+Switches the subscription to `new_plan_id`. Both plans must belong to the same application. The charge is **prorated** against unused time on the current plan: `charge_amount = max(0, new_plan.price − credit_for_unused_time)`.
+
+A plan change that costs money needs a card on file. When `charge_amount > 0`, the card is charged immediately. Without a card on file (for example a subscription paid by mobile money), the endpoint answers **400 `upgrade_requires_card`** and the plan does not change. A change that costs nothing — a cheaper plan, or a change during a trial that does not end the trial — still works without a card.
+
+Only `active` and `trialing` subscriptions can change plan. Any other status answers **400 `invalid_state`**.
 
 There is no tenant-facing proration preview — the quote endpoint is portal-only. Show the user an estimate from the proration math in [Plan changes](/guides/subscriptions/changes) before committing.
 
 Requires the `X-API-Key` header with a Subscriptions capability key.
+
+## Headers
+
+<ParamField header="Idempotency-Key" type="string">
+  Optional. Retries with the same key on the same subscription replay the first answer and charge once. The key is scoped per subscription: the same key on two different subscriptions processes both.
+</ParamField>
 
 ## Path parameters
 
@@ -33,7 +43,9 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_request` | Missing `new_plan_id`. |
+| 400 | `invalid_request` | Missing `new_plan_id`, or `new_plan_id` is the current plan. |
+| 400 | `invalid_state` | Subscription status is not `active` or `trialing`. |
+| 400 | `upgrade_requires_card` | `charge_amount > 0` and no card is on file. A plan change that costs money needs a card on file. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Subscription not found, or new plan belongs to a different application. |
 

@@ -58,7 +58,7 @@ The user previews and confirms a plan change in the [account portal](https://mgp
 
 ### Committing from your server
 
-To move a subscriber yourself, call the tenant endpoint with your Subscriptions capability key. The charge is prorated automatically — see [Change plan](/api-reference/subscriptions-tenant/change-plan).
+To move a subscriber yourself, call the tenant endpoint with your Subscriptions capability key. The charge is prorated automatically — see [Change plan](/api-reference/subscriptions-tenant/change-plan). Pass an `Idempotency-Key` header to make retries safe: the key is scoped per subscription, so the same key on the same subscription replays the first answer and charges once.
 
 ```typescript
 await fetch(`https://auth.mgpass.net/v1/subscriptions/${id}/change-plan`, {
@@ -117,9 +117,15 @@ The portal surfaces this in its confirmation screen when the preview shows `net_
 
 Both plans must share a currency. A preview returns 400 `currency_mismatch` when the plans differ (`GHS` to `USD`, or vice versa). To switch currencies, cancel the existing subscription and create a new one through checkout — the user picks the new plan and pays from scratch with no proration.
 
+## Upgrades need a card on file
+
+A plan change that costs money needs a card on file. When the prorated charge is above zero and the subscription has no card (for example it is paid by mobile money), the commit is rejected with 400 `upgrade_requires_card` and the plan does not change. A change that costs nothing — a cheaper plan, or a change during a trial that does not end the trial — still goes through without a card. The [account portal](https://mgpass.net) plan change returns the same `upgrade_requires_card` code.
+
+Only `active` and `trialing` subscriptions can change plan. Any other status answers 400 `invalid_state`.
+
 ## Same-plan changes
 
-Posting `change-plan` with the user's current `plan_id` is rejected with 400 `same_plan`. Use this as a sanity check; the UI should disable the "upgrade" button when the target equals the current plan.
+Posting `change-plan` with the user's current `plan_id` is rejected with 400 `invalid_request`. Use this as a sanity check; the UI should disable the "upgrade" button when the target equals the current plan.
 
 If you want to bump an existing subscriber to a new price on the same conceptual product, the cleanest path is to make a new plan (e.g. `pro_monthly_v2`) and run a plan change to it. See [Plans → Updating plans](/guides/subscriptions/plans#updating-plans) for why.
 

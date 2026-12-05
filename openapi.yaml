@@ -1324,13 +1324,15 @@ paths:
             schema:
               type: object
               properties:
-                at_period_end: { type: boolean, default: true }
+                immediate: { type: boolean, default: false, description: 'Must be a JSON boolean when present (400 invalid_request otherwise). True cancels now; false or absent schedules cancellation at period end.' }
       responses:
         '200':
           description: Updated subscription.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
+        '400':
+          description: '`invalid_request` — `immediate` is present and not a JSON boolean.'
 
   /v1/subscriptions/{id}/change-plan:
     post:
@@ -1338,8 +1340,17 @@ paths:
       tags: [Subscriptions]
       security: [{ tenantApiKey: [] }]
       summary: Tenant — change plan
+      description: |
+        A plan change that costs money needs a card on file, otherwise 400
+        `upgrade_requires_card`. Only `active` and `trialing` subscriptions can
+        change plan. The same plan as the current one is 400 `invalid_request`.
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema: { type: string }
+          description: Scoped per subscription — the same key on the same subscription replays the first answer and charges once; the same key on two different subscriptions processes both.
       requestBody:
         required: true
         content:
@@ -1356,6 +1367,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
+        '400':
+          description: '`invalid_request` (missing or unchanged plan), `invalid_state` (status is not `active` or `trialing`), or `upgrade_requires_card` (the change costs money and no card is on file).'
 
   /v1/subscriptions/{id}/apply-promo:
     post:
@@ -1395,6 +1408,31 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
+
+  /v1/subscriptions/{id}/resume:
+    post:
+      operationId: tenantResumeSubscription
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — resume a subscription with a pending cancellation
+      description: |
+        Takes back a cancellation scheduled for the end of the period. Allowed
+        only while a cancellation is pending, the status is `active` or
+        `trialing`, and the current period has not ended. Sends
+        `subscription.resumed`. Rate limit: 30 requests per minute per
+        application.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Resumed subscription, with `cancel_at_period_end` false and `cancelled_at` null. Renews normally at period end.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subscription' }
+        '400':
+          description: '`invalid_state` — no cancellation is pending, the status is not `active` or `trialing`, the current period has ended, or the subscription is managed by the payment provider and cannot be resumed.'
+        '404':
+          description: Subscription does not exist or belongs to a different application.
 
   /v1/sponsored-subscriptions:
     post:
@@ -1487,6 +1525,8 @@ paths:
               schema: { $ref: '#/components/schemas/CheckoutSession' }
         '400':
           $ref: '#/components/responses/Error'
+        '409':
+          description: '`subscription_exists` — the named `user_id` already holds a subscription on this application (any status except `cancelled` or `expired`; sponsored grants do not count). No session is created.'
   /v1/checkout/{sessionId}:
     get:
       operationId: tenantGetCheckoutSession
@@ -1501,6 +1541,30 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CheckoutSession' }
+
+  /v1/checkout/{sessionId}/expire:
+    post:
+      operationId: tenantExpireCheckoutSession
+      tags: [Checkout]
+      security: [{ tenantApiKey: [] }]
+      summary: Expire an open checkout session now
+      description: |
+        Ends an open checkout session now. Sets `expires_at` to now; `status`
+        stays `pending` on purpose so a buyer paying at that moment is still
+        handled. A session that already lapsed or was already expired answers
+        200 with no change. Rate limit: 30 requests per minute per application.
+      parameters:
+        - { in: path, name: sessionId, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutSession' }
+        '400':
+          description: '`invalid_state` — the session is already completed.'
+        '404':
+          description: Session does not exist or belongs to a different application.
 
   /v1/promo-codes:
     get:
@@ -4926,13 +4990,14 @@ components:
         mode: { $ref: '#/components/schemas/CheckoutMode' }
         promo_code_id: { type: [string, "null"] }
         payment_provider: { type: [string, "null"], enum: [paystack, hubtel, null] }
+        allowed_methods: { type: array, items: { type: string, enum: [card, mobile_money] }, description: 'Payment methods this session accepts. Sessions created before this field existed read as both methods.' }
         subscription_id: { type: [string, "null"], description: 'The resulting subscription id once status=completed; null while pending/expired.' }
         expires_at: { type: integer, description: 'Unix seconds; sessions auto-expire 30 minutes after creation.' }
         created_at: { type: integer, description: 'Unix seconds.' }
         completed_at: { type: [integer, "null"], description: 'Unix seconds; null while pending/expired.' }
         success_url: { type: string, format: uri }
         cancel_url: { type: [string, "null"], format: uri }
-        metadata: { type: [object, "null"], description: 'Tenant-supplied metadata object from creation time, without the keys mgPass writes for itself (momo_*, pending_verify_reference).' }
+        metadata: { type: [object, "null"], description: 'Tenant-supplied metadata object from creation time, without the keys mgPass writes for itself (momo_*, pending_verify_reference, allowed_methods; the last is returned as its own field).' }
 
     CheckoutCreateResponse:
       type: object
@@ -4943,6 +5008,7 @@ components:
         checkout_url: { type: string, format: uri, description: 'Always the hosted URL; for embedded the same id is passed to mgpass.checkout.open().' }
         embed_session_id: { type: string, description: 'Returned only when mode=embedded; equal to session_id, surfaced separately for clarity.' }
         mode: { $ref: '#/components/schemas/CheckoutMode' }
+        allowed_methods: { type: array, items: { type: string, enum: [card, mobile_money] }, description: 'Payment methods this session accepts. Absent on the request means both.' }
         expires_at: { type: integer, description: 'Unix seconds.' }
 
     CheckoutCreate:
@@ -4954,10 +5020,11 @@ components:
         email: { type: string, format: email }
         mode: { $ref: '#/components/schemas/CheckoutMode' }
         payment_provider: { type: string, enum: [paystack, hubtel] }
+        allowed_methods: { type: array, items: { type: string, enum: [card, mobile_money] }, uniqueItems: true, minItems: 1, description: 'Optional. Non-empty, no duplicates, drawn from card and mobile_money. Absent means both. Anything else is 400 invalid_request and no session is created.' }
         promo_code: { type: string }
         success_url: { type: string, format: uri }
         cancel_url: { type: string, format: uri }
-        metadata: { type: object, additionalProperties: true, description: 'Stored on the session only, not copied to the subscription. Keys beginning momo_ (400 payment_method_requires_checkout) and pending_verify_reference (400 reserved_metadata_key) are refused.' }
+        metadata: { type: object, additionalProperties: true, description: 'Stored on the session only, not copied to the subscription. Keys beginning momo_ (400 payment_method_requires_checkout) and pending_verify_reference or allowed_methods (400 reserved_metadata_key) are refused.' }
 
     Invoice:
       type: object
@@ -5141,6 +5208,7 @@ components:
         - $ref: '#/components/schemas/EventSubscriptionPaymentFailed'
         - $ref: '#/components/schemas/EventSubscriptionUnpaid'
         - $ref: '#/components/schemas/EventSubscriptionCancelled'
+        - $ref: '#/components/schemas/EventSubscriptionResumed'
         - $ref: '#/components/schemas/EventSubscriptionExpired'
         - $ref: '#/components/schemas/EventSubscriptionPlanChanged'
         - $ref: '#/components/schemas/EventPaymentSucceeded'
@@ -5261,6 +5329,22 @@ components:
                 application_id: { type: string }
                 cancelled_by: { type: string }
                 immediate: { type: boolean }
+
+    EventSubscriptionResumed:
+      allOf:
+        - $ref: '#/components/schemas/WebhookEventEnvelope'
+        - type: object
+          properties:
+            event_type: { type: string, const: subscription.resumed }
+            data:
+              type: object
+              description: 'Sent when a scheduled cancellation is taken back, by the tenant route or by the subscriber in the account portal.'
+              properties:
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                resumed_by: { type: string, description: '`application:<application_id>` when the tenant resumed it, or `user:<user_id>` when the subscriber did it in the account portal.' }
 
     EventSubscriptionExpired:
       allOf:
