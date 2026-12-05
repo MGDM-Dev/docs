@@ -4,7 +4,7 @@ description: "Enable subscriptions on an Application, create a plan, run a check
 sidebarTitle: "Quickstart"
 ---
 
-This walkthrough takes you from zero to a working subscription. You'll enable the Subscriptions capability on an [Application](/guides/applications), create a plan, run a hosted checkout, and confirm the `subscription.activated` webhook lands on your endpoint.
+This walkthrough takes you from zero to a working subscription. You'll enable the Subscriptions capability on an [Application](/guides/applications), create a plan, run a hosted checkout, and confirm the `subscription.created` webhook lands on your endpoint.
 
 <Note>
   You need an Application already registered in mgPass. If you don't have one, see [Applications](/guides/applications) first.
@@ -115,31 +115,32 @@ This walkthrough takes you from zero to a working subscription. You'll enable th
   </Step>
 
   <Step title="Handle the success webhook">
-    The user completes payment on `pay.mgpass.net`. mgPass POSTs `subscription.activated` (or `subscription.created` followed by `subscription.activated` after trial conversion) to every webhook you've registered for this Application.
+    The user completes payment on `pay.mgpass.net`. mgPass POSTs `subscription.created` (with `status: "active"` for a paid plan, `"trialing"` for a trial plan) to every webhook you've registered for this Application. A paid checkout sends nothing else — there is no follow-up `subscription.activated`.
+
+    Events arrive out of order and retries repeat them, so don't work out access from the event itself. Treat every `subscription.*` event as "this user's access may have changed" and re-read it from the entitlement API, which is the source of truth. A `past_due` subscriber inside the grace period, or one who cancelled at period end, is still entitled.
 
     ```typescript
     app.post("/webhooks/mgpass", async (req, res) => {
-      // Verify HMAC first — see /guides/webhooks
+      // Verify the signature first — see /guides/webhooks
       const event = req.body;
-
-      switch (event.event_type) {
-        case "subscription.activated":
-          await db.users.update({
-            id: event.data.user_id,
-            plan: event.data.plan_slug,
-            subscription_id: event.data.subscription_id,
-          });
-          break;
-        case "subscription.payment_failed":
-        case "subscription.unpaid":
-        case "subscription.cancelled":
-          await db.users.update({
-            id: event.data.user_id,
-            plan: "free",
-          });
-          break;
+      if (await db.processedEvents.has(event.event_id)) {
+        return res.status(200).send("ok"); // a retry of an event already handled
       }
 
+      if (event.event_type.startsWith("subscription.")) {
+        const r = await fetch(
+          `https://auth.mgpass.net/v1/entitlements/${event.data.user_id}`,
+          { headers: { "X-API-Key": process.env.MGPASS_SUBS_KEY! } }
+        );
+        const { entitlements } = await r.json();
+        await db.users.update({
+          id: event.data.user_id,
+          entitled: entitlements.length > 0,
+          entitlements,
+        });
+      }
+
+      await db.processedEvents.add(event.event_id);
       res.status(200).send("ok");
     });
     ```

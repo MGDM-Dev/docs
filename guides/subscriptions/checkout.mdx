@@ -70,7 +70,7 @@ mgPass offers two ways to take a subscription payment. Both flows hit the same `
   </Step>
 
   <Step title="Source of truth: the webhook">
-    Don't trust the redirect alone — it confirms the user reached the success page, not that the charge cleared. Use the `subscription.activated` webhook to flip features on. See [Subscription webhooks](/guides/subscriptions/webhooks).
+    Don't trust the redirect alone — it confirms the user reached the success page, not that the charge cleared. A paid checkout sends `subscription.created` with `status: "active"` — use that to flip features on. See [Subscription webhooks](/guides/subscriptions/webhooks).
   </Step>
 </Steps>
 
@@ -226,5 +226,5 @@ If the code is invalid, expired, or already redeemed by this user, the endpoint 
 ## What to do next
 
 - [Lifecycle](/guides/subscriptions/lifecycle) — what status the subscription enters after a successful checkout
-- [Subscription webhooks](/guides/subscriptions/webhooks) — payload for `subscription.activated` and friends
+- [Subscription webhooks](/guides/subscriptions/webhooks) — payload for `subscription.created` and friends
 - [Multi-currency](/guides/subscriptions/currency) — checkout in USD vs GHS

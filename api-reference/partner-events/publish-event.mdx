@@ -1,10 +1,10 @@
 ---
 title: "Publish event"
-description: "Stream a rewards event into mgPass for points awarding, rule evaluation, and webhook fan-out."
+description: "Stream a rewards event into mgPass for points awarding and rule evaluation."
 api: "POST /api/partner/events"
 ---
 
-Records a partner event against the calling Application's rewards capability. The event evaluates active points rules, credits the user, fires `rewards.points_awarded` (and any tier-promotion follow-on) webhooks, and writes an audit row.
+Records a partner event against the calling Application's rewards capability. The event evaluates active points rules, credits the user, and writes an audit row. Rewards activity is not delivered as webhooks.
 
 Requires the `X-API-Key` header with a Rewards capability key.
 
