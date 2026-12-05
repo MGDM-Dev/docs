@@ -194,6 +194,7 @@
               "api-reference/subscriptions-tenant/update-plan",
               "api-reference/subscriptions-tenant/list-subscriptions",
               "api-reference/subscriptions-tenant/get-subscription",
+              "api-reference/subscriptions-tenant/get-entitlements",
               "api-reference/subscriptions-tenant/create-subscription",
               "api-reference/subscriptions-tenant/change-plan",
               "api-reference/subscriptions-tenant/cancel-subscription",

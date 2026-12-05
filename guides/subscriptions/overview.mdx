@@ -123,7 +123,7 @@ Two modes, configured per Application on `application_subscriptions.entitlement_
   </Tab>
 </Tabs>
 
-The claim refreshes on every token issue and on every `/oauth/token` refresh, so state changes (cancel, upgrade, payment failure) propagate within one token TTL. For instant invalidation, query the entitlement API directly — see the [API reference](/api-reference) for `GET /v1/entitlements/:user_id`.
+The claim refreshes on every token issue and on every `/oauth/token` refresh, so state changes (cancel, upgrade, payment failure) propagate within one token TTL. For instant invalidation, query the entitlement API directly with `Cache-Control: no-cache` — see [Get entitlements](/api-reference/subscriptions-tenant/get-entitlements).
 
 ## Billing rails
 
