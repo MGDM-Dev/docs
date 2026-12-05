@@ -1,0 +1,76 @@
+---
+title: "Expire checkout session"
+description: "End an open checkout session now, for example when your own order is cancelled."
+api: "POST /v1/checkout/{sessionId}/expire"
+---
+
+Ends an open checkout session now, for example when your own order is cancelled. Takes no body. After it, the hosted page answers that the session has expired (410).
+
+It sets the session's `expires_at` to now. The `status` stays `pending` on purpose: a buyer who is paying at that very moment is still handled, because a payment that arrives after expiry is verified and refunded in full rather than lost.
+
+A session that already lapsed or was already expired answers `200` with no change — calling it twice is harmless.
+
+The session is auth-scoped: the call must use the X-API-Key of the Application that originally created the session. Sessions belonging to other Applications return `404`, not `403` — we don't leak existence across tenants.
+
+Requires the Subscriptions capability `X-API-Key` for the owning Application.
+
+#### Rate limit
+
+Up to **30 requests per minute** per application id. Exceeding returns **429 `rate_limit_exceeded`** with a `Retry-After` header. See [API conventions → Per-tenant rate limits](/guides/api-conventions#per-tenant-rate-limits).
+
+## Path parameters
+
+<ParamField path="sessionId" type="string" required>
+  Checkout session id returned from `POST /v1/checkout`, e.g. `cos_3a9b…`.
+</ParamField>
+
+## Response
+
+`200 OK` with the session object — the same shape [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session) returns.
+
+<ResponseField name="session_id" type="string">The id you expired.</ResponseField>
+<ResponseField name="application_id" type="string">Your Application id, e.g. `app_3news`.</ResponseField>
+<ResponseField name="plan_id" type="string">The plan the user is purchasing.</ResponseField>
+<ResponseField name="user_id" type="string">The mgPass user id, if the user was authenticated when the session was created. `null` for guest checkouts.</ResponseField>
+<ResponseField name="status" type="string">`pending` | `completed` | `expired`. Stays `pending` when you expire an open session.</ResponseField>
+<ResponseField name="mode" type="string">`hosted` | `embedded`.</ResponseField>
+<ResponseField name="promo_code_id" type="string">Promo code applied at creation time, or `null`.</ResponseField>
+<ResponseField name="payment_provider" type="string">`paystack` | `hubtel` | `null` (provider not yet selected).</ResponseField>
+<ResponseField name="allowed_methods" type="array">Payment methods this session accepts, e.g. `["card", "mobile_money"]`.</ResponseField>
+<ResponseField name="subscription_id" type="string">
+  The resulting subscription id once `status === 'completed'`. `null` while pending or expired.
+</ResponseField>
+<ResponseField name="expires_at" type="number">Unix-seconds expiry. Set to now by this call.</ResponseField>
+<ResponseField name="created_at" type="number">Unix-seconds creation time.</ResponseField>
+<ResponseField name="completed_at" type="number">Unix-seconds completion time. `null` while pending or expired.</ResponseField>
+<ResponseField name="success_url" type="string">The redirect URL you supplied at creation.</ResponseField>
+<ResponseField name="cancel_url" type="string">The cancel-redirect URL you supplied, or `null`.</ResponseField>
+<ResponseField name="metadata" type="object">The metadata object you supplied at creation, or `null`. Keys mgPass writes to the session for itself (keys beginning `momo_`, `pending_verify_reference`, and `allowed_methods`, which is returned as its own field) are left out.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_state` | The session is already completed. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Session does not exist, or belongs to a different Application. |
+| 429 | `rate_limit_exceeded` | More than 30 requests in the current minute. Retry after the `Retry-After` window. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/checkout/cos_3a9b8c7d/expire" \
+  -H "X-API-Key: $MGPASS_SUBSCRIPTIONS_KEY"
+```
+
+```typescript TypeScript
+const session = await fetch(
+  `https://auth.mgpass.net/v1/checkout/${sessionId}/expire`,
+  {
+    method: "POST",
+    headers: { "X-API-Key": process.env.MGPASS_SUBSCRIPTIONS_KEY! },
+  },
+).then((r) => r.json());
+```
+
+</CodeGroup>

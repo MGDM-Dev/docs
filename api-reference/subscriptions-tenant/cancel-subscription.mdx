@@ -19,7 +19,7 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 ## Body
 
 <ParamField body="immediate" type="boolean" default="false">
-  When `true`, cancels immediately. When `false`, sets `cancel_at_period_end = 1` and lets the subscription run out its current period.
+  When `true`, cancels immediately. When `false` or absent, sets `cancel_at_period_end = 1` and lets the subscription run out its current period. Must be a JSON boolean when present — anything else (for example the string `"false"`) is rejected.
 </ParamField>
 
 ## Response
@@ -32,6 +32,7 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 
 | Status | Code | When |
 |--------|------|------|
+| 400 | `invalid_request` | `immediate` is present and not a JSON boolean. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
 

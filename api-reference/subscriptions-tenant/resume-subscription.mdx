@@ -1,0 +1,64 @@
+---
+title: "Resume subscription"
+description: "Take back a cancellation scheduled for the end of the period."
+api: "POST /v1/subscriptions/{id}/resume"
+---
+
+Takes back a cancellation scheduled for the end of the period. The subscription keeps its plan and period, and renews normally at `current_period_end`. Takes no body.
+
+Resume is allowed only while a cancellation is pending, the status is `active` or `trialing`, and the current period has not ended. Anything else answers **400 `invalid_state`**.
+
+A subscription the payment provider renews on its own schedule cannot be resumed. Most subscriptions are not of this kind.
+
+A `subscription.resumed` webhook fires on success. See [Subscription webhooks](/guides/subscriptions/webhooks).
+
+Requires the `X-API-Key` header with a Subscriptions capability key.
+
+#### Rate limit
+
+Up to **30 requests per minute** per application id. Exceeding returns **429 `rate_limit_exceeded`** with a `Retry-After` header. See [API conventions → Per-tenant rate limits](/guides/api-conventions#per-tenant-rate-limits).
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_xyz`.
+</ParamField>
+
+## Response
+
+`200 OK` with the subscription object — the same shape [Get subscription](/api-reference/subscriptions-tenant/get-subscription) returns — with `cancel_at_period_end` false and `cancelled_at` null.
+
+<ResponseField name="id" type="string">Subscription ID, e.g. `sub_xyz`.</ResponseField>
+<ResponseField name="status" type="string">`active` or `trialing` — unchanged by the resume.</ResponseField>
+<ResponseField name="cancel_at_period_end" type="boolean">Always `false` after a resume.</ResponseField>
+<ResponseField name="cancelled_at" type="number">Always `null` after a resume.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_state` | No cancellation is pending, the status is not `active` or `trialing`, or the current period has ended. |
+| 400 | `invalid_state` | The subscription is managed by the payment provider and cannot be resumed. The subscriber can subscribe again when it ends. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
+| 429 | `rate_limit_exceeded` | More than 30 requests in the current minute. Retry after the `Retry-After` window. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_xyz/resume" \
+  -H "X-API-Key: $SUBS_API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/subscriptions/sub_xyz/resume",
+  {
+    method: "POST",
+    headers: { "X-API-Key": subsApiKey },
+  }
+);
+const subscription = await res.json();
+```
+
+</CodeGroup>

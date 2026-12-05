@@ -1,10 +1,10 @@
 ---
 title: "Reactivate subscription"
-description: "Restart a cancelled or past-due subscription with a fresh payment method."
+description: "Restart a past-due or unpaid subscription with a fresh payment method."
 api: "POST /v1/subscriptions/{id}/reactivate"
 ---
 
-Re-attaches a payment method to the subscription and resumes billing. Use this when a user clears a past-due state by adding a new card, or when they want to undo a cancellation that hasn't taken effect yet.
+Re-attaches a payment method to the subscription and resumes billing. Use this when a user clears a past-due state by adding a new card. Reactivate only accepts a subscription that is `past_due` or `unpaid`. To take back a scheduled cancellation instead, use [Resume subscription](/api-reference/subscriptions-tenant/resume-subscription).
 
 Requires the `X-API-Key` header with a Subscriptions capability key.
 

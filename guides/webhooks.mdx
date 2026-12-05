@@ -185,6 +185,7 @@ mgPass sends exactly these events. Nothing else arrives as a webhook.
 | `subscription.payment_failed` | A charge fails and retries remain | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.unpaid` | Retries are exhausted | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.cancelled` | The subscription is cancelled | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.resumed` | A scheduled cancellation is taken back | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.expired` | A cancelled or sponsored subscription reaches its end | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.plan_changed` | The plan is changed | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `payment.succeeded` | Money moved on a one-off payment | [Payment events](#payment-events) |

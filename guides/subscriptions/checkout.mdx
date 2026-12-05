@@ -201,6 +201,28 @@ The iframe loads with `?mode=embedded` and inspects the framing origin on render
 
 Manage origins via the developer console or the management API. Wildcards aren't supported — add each subdomain explicitly.
 
+## Limiting payment methods
+
+Pass `allowed_methods` on session create to offer only some payment methods: a non-empty array with no duplicates, drawn from `"card"` and `"mobile_money"`. Omit it to offer both. The hosted and embedded checkout show only the allowed methods — for example, an annual plan that must be paid by card uses `["card"]`.
+
+```json
+{
+  "mode": "hosted",
+  "plan_id": "plan_pro_annual",
+  "user_id": "usr_abc123",
+  "allowed_methods": ["card"],
+  "success_url": "https://yourapp.com/billing/success"
+}
+```
+
+A card-only session cannot be paid by mobile money, nor can it start a mobile-money trial. The session stores the choice: the create response and [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session) both carry a top-level `allowed_methods` array.
+
+## Buyers who already hold a subscription
+
+When the create body names a `user_id` who already holds a subscription on your application (any status except `cancelled` or `expired`; sponsored grants do not count), session creation fails with 409 `subscription_exists` and no session is created. A guest checkout (no `user_id`) is not checked.
+
+If a buyer who already holds a subscription still completes a payment — for example a race between two checkouts, or a guest checkout — the payment is refunded in full and the buyer sees a page saying they already have a subscription.
+
 ## Promo codes
 
 Pre-apply a promo code by sending `promo_code_id` (or `promo_code` for the human-readable string) on session create. The user lands on a checkout that already shows the discount applied; they can still remove it on the page.

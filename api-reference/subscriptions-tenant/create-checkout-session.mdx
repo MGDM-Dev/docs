@@ -32,7 +32,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 </ParamField>
 
 <ParamField body="user_id" type="string">
-  Pre-link the session to a known user. Omit for sign-up-then-buy flows where mgPass collects the email at checkout.
+  Pre-link the session to a known user. Omit for sign-up-then-buy flows where mgPass collects the email at checkout. When present, the user must not already hold a subscription on this application — otherwise no session is created (see `subscription_exists` below). A guest checkout (no `user_id`) is not checked.
 </ParamField>
 
 <ParamField body="promo_code_id" type="string">
@@ -55,6 +55,10 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
   `hosted` or `embedded`. Embedded sessions require `allowed_widget_origins` to be configured on the subscriptions capability.
 </ParamField>
 
+<ParamField body="allowed_methods" type="array">
+  Payment methods the checkout offers: a non-empty array with no duplicates, drawn from `"card"` and `"mobile_money"`. Absent means both. The hosted and embedded checkout show only the allowed methods — for example use `["card"]` for an annual plan that must be paid by card. Stored on the session and returned by [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session).
+</ParamField>
+
 <ParamField body="metadata" type="object">
   A JSON object stored on the session and returned by [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session). It is not copied onto the resulting subscription.
 
@@ -62,6 +66,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 
   - any key beginning `momo_` → **400 `payment_method_requires_checkout`**. mgPass stores the wallet the subscriber types at checkout there.
   - `pending_verify_reference` → **400 `reserved_metadata_key`**. mgPass records there a payment it is still confirming.
+  - `allowed_methods` → **400 `reserved_metadata_key`**. Send it as the top-level `allowed_methods` field instead.
 
   Keys are compared without letter case.
 </ParamField>
@@ -74,6 +79,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 <ResponseField name="checkout_url" type="string">Full `pay.mgpass.net/checkout/<id>` URL.</ResponseField>
 <ResponseField name="expires_at" type="number">Unix epoch seconds when the session goes stale (30 min after creation).</ResponseField>
 <ResponseField name="mode" type="string">Echo of the chosen mode.</ResponseField>
+<ResponseField name="allowed_methods" type="array">The methods this session accepts, e.g. `["card", "mobile_money"]`. Absent on the request means both.</ResponseField>
 <ResponseField name="embed_session_id" type="string">
   Only present when `mode=embedded`. Same value as `session_id` — surfaced under a distinct name so tenant code can pass the exact value the SDK expects.
 </ResponseField>
@@ -82,14 +88,15 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_request` | Missing `plan_id` or `success_url`, or `mode` is not `hosted`/`embedded`. |
+| 400 | `invalid_request` | Missing `plan_id` or `success_url`, `mode` is not `hosted`/`embedded`, or `allowed_methods` is not a non-empty array with no duplicates drawn from `["card", "mobile_money"]`. No session is created. |
 | 400 | `annual_requires_card` | `interval=annual` + `payment_provider=hubtel`. Annual plans are card-only until mobile money recurring billing ships. |
 | 400 | `payment_method_requires_checkout` | A `metadata` key begins `momo_`. `details.field` names it. |
-| 400 | `reserved_metadata_key` | `metadata` contains `pending_verify_reference`. `details.field` names it. |
+| 400 | `reserved_metadata_key` | `metadata` contains `pending_verify_reference` or `allowed_methods`. `details.field` names it. |
 | 400 | `no_widget_origins` | `mode=embedded` but the subscriptions capability has no `allowed_widget_origins` configured. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Plan doesn't exist or belongs to a different application. |
 | 409 | `idempotency_key_conflict` | Same `Idempotency-Key` resent with a different body. |
+| 409 | `subscription_exists` | The named `user_id` already holds a subscription on this application (any status except `cancelled` or `expired`; sponsored grants do not count). No session is created. |
 | 429 | `rate_limit_exceeded` | More than 60 requests in the current minute. Retry after the `Retry-After` window. |
 
 <CodeGroup>

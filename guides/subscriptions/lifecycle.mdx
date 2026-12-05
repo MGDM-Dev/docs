@@ -132,7 +132,7 @@ A `cancelled` subscription cannot be reactivated directly — the user creates a
 
 ## Cancellation semantics
 
-Cancelling from the subscription page in the [account portal](https://mgpass.net) defaults to "cancel at period end" — the user keeps access through the period they paid for, no refund. The portal also offers immediate cancellation, which revokes entitlement now (no refund either; for refunds use the admin endpoint). From your server, use [`POST /v1/subscriptions/{id}/cancel`](/api-reference/subscriptions-tenant/cancel-subscription).
+Cancelling from the subscription page in the [account portal](https://mgpass.net) defaults to "cancel at period end" — the user keeps access through the period they paid for, no refund. The portal shows a "Keep my subscription" button beside a scheduled cancellation, which takes the cancellation back so the subscription renews normally. The portal also offers immediate cancellation, which revokes entitlement now (no refund either; for refunds use the admin endpoint). From your server, use [`POST /v1/subscriptions/{id}/cancel`](/api-reference/subscriptions-tenant/cancel-subscription) to cancel and [`POST /v1/subscriptions/{id}/resume`](/api-reference/subscriptions-tenant/resume-subscription) to take a scheduled cancellation back.
 
 `subscription.cancelled` fires immediately in both cases; `subscription.expired` fires when the period boundary is reached.
 

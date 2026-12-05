@@ -28,6 +28,7 @@ Requires the Subscriptions capability `X-API-Key` for the owning Application.
 <ResponseField name="mode" type="string">`hosted` | `embedded` — set when the iframe first loads in embedded mode, otherwise stays at the request-time default.</ResponseField>
 <ResponseField name="promo_code_id" type="string">Promo code applied at creation time, or `null`.</ResponseField>
 <ResponseField name="payment_provider" type="string">`paystack` | `hubtel` | `null` (provider not yet selected).</ResponseField>
+<ResponseField name="allowed_methods" type="array">Payment methods this session accepts, e.g. `["card", "mobile_money"]`. Sessions created before this field existed read as both methods.</ResponseField>
 <ResponseField name="subscription_id" type="string">
   The resulting subscription id once `status === 'completed'`. `null` while pending or expired. Populated atomically when the provider callback completes the session.
 </ResponseField>
@@ -36,7 +37,7 @@ Requires the Subscriptions capability `X-API-Key` for the owning Application.
 <ResponseField name="completed_at" type="number">Unix-seconds completion time. `null` while pending or expired.</ResponseField>
 <ResponseField name="success_url" type="string">The redirect URL you supplied at creation.</ResponseField>
 <ResponseField name="cancel_url" type="string">The cancel-redirect URL you supplied, or `null`.</ResponseField>
-<ResponseField name="metadata" type="object">The metadata object you supplied at creation, or `null`. Keys mgPass writes to the session for itself (keys beginning `momo_`, and `pending_verify_reference`) are left out.</ResponseField>
+<ResponseField name="metadata" type="object">The metadata object you supplied at creation, or `null`. Keys mgPass writes to the session for itself (keys beginning `momo_`, `pending_verify_reference`, and `allowed_methods`, which is returned as its own field) are left out.</ResponseField>
 
 ## Errors
 
