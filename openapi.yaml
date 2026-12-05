@@ -4886,6 +4886,7 @@ components:
         is_sponsored: { type: boolean }
         sponsored_reason: { type: [string, "null"] }
         payment_provider: { type: [string, "null"], enum: [paystack, hubtel, sponsored] }
+        payment_method: { type: [string, "null"], enum: [mobile_money, card, null], description: 'How the subscription renews. The card or wallet itself is never returned.' }
         seat_count: { type: integer }
         seats:
           type: array
@@ -4902,7 +4903,6 @@ components:
         plan_id: { type: string }
         trial_period_days: { type: [integer, "null"] }
         promo_code: { type: string }
-        payment_method_token: { type: string, description: 'Reusable card authorization code.' }
         metadata: { type: object, additionalProperties: true }
         idempotency_key: { type: string }
 
@@ -4932,7 +4932,7 @@ components:
         completed_at: { type: [integer, "null"], description: 'Unix seconds; null while pending/expired.' }
         success_url: { type: string, format: uri }
         cancel_url: { type: [string, "null"], format: uri }
-        metadata: { type: [object, "null"], description: 'Tenant-supplied metadata object from creation time.' }
+        metadata: { type: [object, "null"], description: 'Tenant-supplied metadata object from creation time, without the keys mgPass writes for itself (momo_*, pending_verify_reference).' }
 
     CheckoutCreateResponse:
       type: object
@@ -4957,7 +4957,7 @@ components:
         promo_code: { type: string }
         success_url: { type: string, format: uri }
         cancel_url: { type: string, format: uri }
-        metadata: { type: object, additionalProperties: true }
+        metadata: { type: object, additionalProperties: true, description: 'Stored on the session only, not copied to the subscription. Keys beginning momo_ (400 payment_method_requires_checkout) and pending_verify_reference (400 reserved_metadata_key) are refused.' }
 
     Invoice:
       type: object
