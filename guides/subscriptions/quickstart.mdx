@@ -130,7 +130,8 @@ This walkthrough takes you from zero to a working subscription. You'll enable th
       if (event.event_type.startsWith("subscription.")) {
         const r = await fetch(
           `https://auth.mgpass.net/v1/entitlements/${event.data.user_id}`,
-          { headers: { "X-API-Key": process.env.MGPASS_SUBS_KEY! } }
+          // no-cache: read the database, not a cache that can lag the event by up to a minute
+          { headers: { "X-API-Key": process.env.MGPASS_SUBS_KEY!, "Cache-Control": "no-cache" } }
         );
         const { entitlements } = await r.json();
         await db.users.update({

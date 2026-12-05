@@ -1,0 +1,85 @@
+---
+title: "Get entitlements"
+description: "What one user is entitled to on the calling application, right now — the access decision mgPass itself makes."
+api: "GET /v1/entitlements/{user_id}"
+---
+
+Returns the user's entitlements on the application keyed by `X-API-Key`, and nothing from any other application. Use it to decide access: it applies the same rule mgPass uses everywhere, including your application's grace period for `past_due` subscribers.
+
+Requires the `X-API-Key` header with a Subscriptions capability key.
+
+## Path parameters
+
+<ParamField path="user_id" type="string" required>
+  The user's mgPass ID — the same value as the `sub` claim in their ID token and in userinfo.
+</ParamField>
+
+## Headers
+
+<ParamField header="Cache-Control" type="string">
+  Send `no-cache` to have the answer read from the database instead of the entitlement cache.
+
+  Without it, the answer may come from a cache that can lag a change by up to about a minute in some locations. That can matter for a user whose entitlements were already cached, for example one who holds a subscription on another application and has just bought yours. Send `no-cache` when you read entitlements because a webhook arrived or because you are about to refuse access. `no-cache` may appear among other directives, in any case.
+</ParamField>
+
+## Response
+
+<ResponseField name="entitlements" type="array">
+  The user's current entitlements on this application, newest subscription first. An empty array means the user is not entitled. The same applies to a user mgPass does not know: the status is `200`, not `404`.
+
+  <Expandable title="entitlement">
+    <ResponseField name="application" type="string">Your application's slug.</ResponseField>
+    <ResponseField name="plan" type="string">The plan's slug.</ResponseField>
+    <ResponseField name="status" type="string">`active`, `trialing` or `past_due`. Nothing else is ever listed: cancelled, expired and unpaid subscriptions entitle nothing, and `past_due` appears only inside your grace period.</ResponseField>
+    <ResponseField name="expires_at" type="integer">Unix seconds. For `active` and `trialing`, the end of the current period. For `past_due`, the end of the grace period. Never null.</ResponseField>
+    <ResponseField name="max_concurrent_streams" type="integer | null">The plan's screen limit. `null` means unlimited.</ResponseField>
+    <ResponseField name="features" type="string[]">The plan's features. **Omitted** (not empty) when the capability's `entitlement_jwt_mode` is `plan_status`.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<Warning>
+  Decide on whether an entry is **present**, not on `expires_at`. A renewal leaves the subscription `active` after its period ends until the charge settles or fails. A mobile money approval can take hours. In that time `expires_at` is in the past and the user is still entitled.
+</Warning>
+
+A user can hold a paid and a sponsored subscription on the same plan. They are listed as two entries with the same `plan`.
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 403 | `sandbox_user_forbidden` | A live key named a sandbox user. |
+| 403 | `sandbox_user_required` | A sandbox key named a real user. |
+
+<CodeGroup>
+
+```bash curl
+curl "https://auth.mgpass.net/v1/entitlements/usr_abc" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Cache-Control: no-cache"
+```
+
+```typescript TypeScript
+const res = await fetch(`https://auth.mgpass.net/v1/entitlements/${userId}`, {
+  headers: { "X-API-Key": subsApiKey, "Cache-Control": "no-cache" },
+});
+const { entitlements } = await res.json();
+const entitled = entitlements.length > 0;
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "entitlements": [
+    {
+      "application": "my-app",
+      "plan": "premium-monthly",
+      "status": "active",
+      "expires_at": 1798761600,
+      "max_concurrent_streams": 2,
+      "features": ["hd", "downloads"]
+    }
+  ]
+}
+```
