@@ -34,10 +34,6 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
   `paystack` or `hubtel`. Omit for sponsored subscriptions.
 </ParamField>
 
-<ParamField body="promo_code_id" type="string">
-  Promo code row ID to attach to the subscription.
-</ParamField>
-
 <ParamField body="sponsored" type="boolean" default="false">
   Mark as sponsored. Sponsored subscriptions are excluded from MRR/ARPU/churn.
 </ParamField>
@@ -62,6 +58,10 @@ These are refused with **400 `payment_method_requires_checkout`**. The error's `
 
 `null` and `""` count as not sent.
 
+### Promo codes are refused
+
+`promo_code_id` is refused with **400 `promo_requires_checkout`**. This endpoint charges nothing, so there is no payment for a promo code to discount. A promo code is taken off the first payment at [checkout](/api-reference/subscriptions-tenant/create-checkout-session). `null` and `""` count as not sent.
+
 ## Response
 
 `201 Created`.
@@ -76,6 +76,7 @@ If the plan has `trial_days > 0`, the subscription is created with `status='tria
 |--------|------|------|
 | 400 | `invalid_request` | Missing `user_id` or `plan_id`. |
 | 400 | `payment_method_requires_checkout` | The request names a payment method: a card authorization, a provider subscription code or email token, a mobile money recurring reference, or a `metadata` key beginning `momo_`. `details.field` names which one. Attach payment methods through checkout. |
+| 400 | `promo_requires_checkout` | The request names a `promo_code_id`. Promo codes apply at checkout. |
 | 400 | `annual_requires_card` | `interval=annual` + `payment_provider=hubtel`. Annual plans are card-only until mobile money recurring billing ships. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Plan does not exist or belongs to a different application. |

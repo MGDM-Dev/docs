@@ -36,7 +36,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 </ParamField>
 
 <ParamField body="promo_code_id" type="string">
-  Apply a promo code at session creation. The discount is rendered on the checkout page.
+  The id of a [promo code](/api-reference/subscriptions-tenant/create-promo-code) to apply. The checkout page shows the discounted price and charges it for the first payment. Renewals are charged at the plan price. The code must belong to this application and allow this plan, and it must be active, unexpired and under its limits. A plan with a free trial takes none. If the code stops applying before the buyer pays, the page goes back to the full price. `null` and `""` count as not sent.
 </ParamField>
 
 <ParamField body="success_url" type="string" required>
@@ -92,6 +92,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 | 400 | `annual_requires_card` | `interval=annual` + `payment_provider=hubtel`. Annual plans are card-only until mobile money recurring billing ships. |
 | 400 | `payment_method_requires_checkout` | A `metadata` key begins `momo_`. `details.field` names it. |
 | 400 | `reserved_metadata_key` | `metadata` contains `pending_verify_reference` or `allowed_methods`. `details.field` names it. |
+| 400 | `invalid_promo_code` | `promo_code_id` is unknown, belongs to another application, does not allow this plan, is inactive, expired or used up, or the plan has a free trial. The `message` says which. No session is created. |
 | 400 | `no_widget_origins` | `mode=embedded` but the subscriptions capability has no `allowed_widget_origins` configured. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Plan doesn't exist or belongs to a different application. |
