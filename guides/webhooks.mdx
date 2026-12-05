@@ -1,11 +1,13 @@
 ---
 title: "Webhooks"
-description: "Receive real-time notifications when rewards events occur."
+description: "Receive real-time event deliveries for subscriptions, payments, mandates, and application lifecycle."
 ---
 
 ## Overview
 
-Webhooks allow your platform to receive real-time HTTP notifications when events occur in the mgPass rewards system. Instead of polling the API, events are pushed to your endpoint.
+Webhooks push real-time HTTP notifications to your endpoint when events occur in mgPass. Instead of polling the API, you register a URL and mgPass POSTs each event to it as JSON.
+
+Every webhook belongs to an [Application](/guides/applications). One Application can register many endpoints, and each endpoint subscribes to its own list of event types.
 
 ## Setup
 
@@ -15,29 +17,51 @@ Webhooks are configured in the [developer console](https://console.mgpass.net). 
 - **Event types** -- which events you want to subscribe to
 - **Application scope** -- receive events for the [Application](/guides/applications) that owns the webhook
 
-## Payload Format
+Creating a webhook sends a signed `webhook.test` ping to your endpoint so you can confirm it is reachable. That ping is not an event you subscribe to.
+
+## Payload envelope
+
+Every delivery has the same outer shape. These are the only four top-level keys:
 
 ```json
-POST https://your-endpoint.com/webhook
+POST https://your-endpoint.com/webhooks/mgpass
 
 Headers:
   Content-Type: application/json
-  X-Webhook-Signature: a1b2c3d4e5...
+  X-Mgpass-Signature: 9f2c41bd…
+  X-Mgpass-Timestamp: 1750000000
+  X-Mgpass-Event: subscription.renewed
+  X-Mgpass-Delivery-Id: whd_01HXR7Q2ZK
+  X-Webhook-Signature: 4bd1f0aa… (legacy)
 
 Body:
 {
-  "event_type": "rewards.points_awarded",
+  "event_id": "whe_01J9X4M2AB",
+  "event_type": "subscription.renewed",
   "data": {
+    "subscription_id": "sub_01HXR7Q2ZK",
     "user_id": "usr_abc123",
-    "points": 150,
-    "event_type": "purchase",
-    "platform": "3news"
+    "plan_id": "plan_pro_monthly",
+    "application_id": "app_3news",
+    "status": "active",
+    "amount": 5000,        // GHS 50.00 in pesewas
+    "currency": "GHS",
+    "payment_id": "pay_01HXR3M4K2"
   },
-  "timestamp": "2025-01-15T10:30:00.000Z"
+  "timestamp": "2026-06-21T14:32:01.123Z"
 }
 ```
 
-## Verifying Signatures
+`event_id` is stable across retries of the same event — deduplicate on it. Events are not delivered in order: two events about one subscription can arrive in either order, so always reconcile against the current object state.
+
+<Warning>
+  The body's `timestamp` and the `X-Mgpass-Timestamp` header are different
+  values in different formats. The header is Unix seconds and is part of the
+  signature input. The body field is an ISO-8601 string. Do not treat them as
+  the same value.
+</Warning>
+
+## Verifying signatures
 
 Every delivery carries **two** signature headers. Verify `X-Mgpass-Signature`.
 
@@ -52,7 +76,9 @@ Alongside them:
 | --- | --- |
 | `X-Mgpass-Timestamp` | Unix seconds at which the delivery was signed |
 | `X-Mgpass-Event` | The event type, e.g. `payment.succeeded` |
-| `X-Mgpass-Delivery-Id` | Unique per delivery attempt |
+| `X-Mgpass-Delivery-Id` | One id per event per endpoint (`whd_…`), the same on every retry |
+
+`X-Mgpass-Signature` is lowercase hex HMAC-SHA256 of `"<X-Mgpass-Timestamp>.<raw body>"`, keyed with the webhook's secret.
 
 **Why the timestamp is part of the signature.** A signature over the body
 alone proves a request came from mgPass and nothing else — a captured request
@@ -97,15 +123,15 @@ secret — see [Testing a webhook](#testing-a-webhook) below.
 
 ### The legacy header
 
-`X-Webhook-Signature` is an HMAC-SHA256 hex digest of the request body alone, using your webhook secret.
+`X-Webhook-Signature` is an HMAC-SHA256 hex digest of the request body alone, using your webhook secret. It is kept for migration.
 
 ```javascript
 const crypto = require('crypto');
 
-function verifyWebhook(body, signature, secret) {
+function verifyWebhook(rawBody, signature, secret) {
   const expected = crypto
     .createHmac('sha256', secret)
-    .update(body)
+    .update(rawBody)
     .digest('hex');
   return crypto.timingSafeEqual(
     Buffer.from(signature),
@@ -116,7 +142,7 @@ function verifyWebhook(body, signature, secret) {
 // In your handler:
 app.post('/webhook', (req, res) => {
   const isValid = verifyWebhook(
-    JSON.stringify(req.body),
+    req.rawBody,
     req.headers['x-webhook-signature'],
     process.env.WEBHOOK_SECRET
   );
@@ -133,17 +159,48 @@ app.post('/webhook', (req, res) => {
   Always verify the signature before processing webhooks. Without verification, an attacker could send fake events to your endpoint.
 </Warning>
 
-## Event Types
+## Subscribing
 
-### Rewards Events
+A webhook subscribes to a list of event types. Pass an empty list or `"*"` to receive every event.
 
-| Event | Description |
-|-------|-------------|
-| `rewards.points_awarded` | Points credited to a user |
-| `rewards.tier_promoted` | User promoted to a higher tier |
-| `rewards.redeemed` | Catalog item redeemed |
+```json
+{ "event_types": ["subscription.created", "subscription.renewed"] }
+```
 
-### Payment events
+```json
+{ "event_types": ["*"] }
+```
+
+The `webhook.test` creation ping is not part of the subscription list — it fires once when the webhook is created, whatever you subscribe to.
+
+## Event catalog
+
+mgPass sends exactly these events. Nothing else arrives as a webhook.
+
+| Event | Fires when | Payload |
+|-------|------------|---------|
+| `subscription.created` | A checkout completes, or a sponsored grant creates a row | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.activated` | The first paid charge settles after a trial, or a payment reactivates a `past_due` / `unpaid` subscription | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.renewed` | A renewal charge of an active subscription settles | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.payment_failed` | A charge fails and retries remain | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.unpaid` | Retries are exhausted | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.cancelled` | The subscription is cancelled | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.expired` | A cancelled or sponsored subscription reaches its end | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.plan_changed` | The plan is changed | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `payment.succeeded` | Money moved on a one-off payment | [Payment events](#payment-events) |
+| `payment.failed` | A one-off payment charge was declined | [Payment events](#payment-events) |
+| `payment.abandoned` | A one-off payment expired or was cancelled while pending | [Payment events](#payment-events) |
+| `payment.late_success_after_cancel` | Money arrived after cancellation | [Payment events](#payment-events) |
+| `payment.refund_updated` | A refund status changed | [Payment events](#payment-events) |
+| `mandate.exhausted` | A mandate is exhausted | `mandate_id`, `application_id`, `down_payment_id`, `status`, `method`, `currency`, `charges_used`, `amount_used`, `attempts_used`, `max_charges`, `max_total`, `max_attempts`, `not_after`, `revoked_at`, `occurred_at` |
+| `mandate.revoked` | A mandate is revoked | `mandate_id`, `application_id`, `down_payment_id`, `status`, `method`, `currency`, `charges_used`, `amount_used`, `attempts_used`, `max_charges`, `max_total`, `max_attempts`, `not_after`, `revoked_at`, `occurred_at` |
+| `application.deleting` | The Application is deleted; sent once as a farewell | [Subscription webhooks](/guides/subscriptions/webhooks#application-deleting) |
+
+<Note>
+  Identity events (`user.*`, `session.*`) are recorded in the [audit log](/guides/audit-logs) and are not delivered as webhooks. Trial-ending and refunded notices reach the user by email and in-app notification, not by webhook.
+</Note>
+
+## Payment events
 
 For [one-off payments](/guides/one-off-payments). `failed` and `abandoned` are separate
 events because they are different things that happened to a buyer.
@@ -207,47 +264,23 @@ For example, a processed automatic refund has this `data`:
 }
 ```
 
-### Cashback Events
+## Retry policy
 
-| Event | Description |
-|-------|-------------|
-| `cashback.redeemed` | Cashback redemption initiated |
-| `cashback.processed` | Cashback payment delivered |
-| `cashback.rejected` | Cashback payment failed, points refunded |
-| `cashback.redemption_completed` | Admin approved redemption |
-| `cashback.redemption_cancelled` | Admin rejected redemption |
+A delivery is successful on any `2xx` response. Each attempt times out after 10 seconds.
 
-### Management Events
-
-| Event | Description |
-|-------|-------------|
-| `rewards.rule_created` | Points rule created |
-| `rewards.catalog_created` | Catalog item added |
-| `rewards.partner_created` | New partner onboarded |
-
-### Wildcard
-
-Subscribe to `*` to receive all events.
-
-## Retry Policy
-
-Failed deliveries are retried with exponential backoff:
-
-| Attempt | Delay |
-|---------|-------|
-| 1 | Immediate |
-| 2 | 1 second |
-| 3 | 5 seconds |
-| 4 | 25 seconds |
-
-A delivery is considered successful on any `2xx` response. After 4 failed attempts, the delivery is marked as failed and can be manually replayed from the developer console.
+| Outcome | What happens |
+|---------|--------------|
+| `2xx` | Delivered. No retry. |
+| `408`, `429`, `5xx`, network error, or timeout | Retried after 30 seconds, 2 minutes, 10 minutes, and 1 hour. |
+| Any other `4xx` | Final. Not retried. |
 
 ## Best Practices
 
 1. **Return 200 quickly** -- process events asynchronously if needed
-2. **Handle duplicates** -- use `event_type` + `data.user_id` + `timestamp` as an idempotency key
-3. **Log everything** -- webhook deliveries are logged on our side, but you should log on yours too
-4. **Use HTTPS** -- webhook endpoints must use HTTPS
+2. **Handle duplicates** -- deduplicate on `event_id`, which stays the same across retries of one event
+3. **Expect out-of-order delivery** -- reconcile against the current object state instead of assuming event order
+4. **Log everything** -- webhook deliveries are logged on our side, but you should log on yours too
+5. **Use HTTPS** -- webhook endpoints must use HTTPS
 
 
 ## Testing a webhook

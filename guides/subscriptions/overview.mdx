@@ -72,7 +72,7 @@ Every subscription moves through a fixed state machine:
                                        └─────────────────┘
 ```
 
-A separate `paused` status exists for manually-suspended and sponsored-only flows. See [Lifecycle](/guides/subscriptions/lifecycle) for the full state diagram, transitions, and retry schedule.
+A `paused` status is reserved: no current flow sets it, and it is not entitled. See [Lifecycle](/guides/subscriptions/lifecycle) for the full state diagram, transitions, and retry schedule.
 
 ## The Application spine
 

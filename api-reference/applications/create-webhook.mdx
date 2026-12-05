@@ -33,7 +33,7 @@ The plaintext `secret` is only returned by this call and by `rotate-webhook-secr
 </ParamField>
 
 <ParamField body="event_types" type="string[]" required>
-  Event types to subscribe to. Examples: `subscription.created`, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.cancelled`, `subscription.expired`, `subscription.trial_ending`, `subscription.plan_changed`. See the Webhooks guide for the full catalog.
+  Event types to subscribe to. Examples: `subscription.created`, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.cancelled`, `subscription.expired`, `subscription.plan_changed`. Pass an empty list or `"*"` to receive every event. See the Webhooks guide for the full catalog.
 </ParamField>
 
 <ParamField body="is_active" type="boolean" default="true">

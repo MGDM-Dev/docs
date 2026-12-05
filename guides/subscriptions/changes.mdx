@@ -131,18 +131,16 @@ A successful plan change fires `subscription.plan_changed` with:
 {
   "event_type": "subscription.plan_changed",
   "data": {
-    "subscription_id":  "sub_xxx",
+    "subscription_id":  "sub_01HXR7Q2ZK",
     "user_id":          "usr_abc123",
-    "application_id":   "app_xxx",
-    "from_plan_id":     "pln_xxx",
-    "from_plan_slug":   "pro_monthly",
-    "to_plan_id":       "pln_yyy",
-    "to_plan_slug":     "premium_monthly",
-    "credit_minor":     2500,
-    "net_charge_minor": 5500,
-    "amount":           5500,
+    "previous_plan_id": "plan_pro_monthly",
+    "new_plan_id":      "plan_family_monthly",
+    "charge_amount":    5500,        // GHS 55.00 in pesewas
+    "amount":           5500,        // GHS 55.00 in pesewas
     "currency":         "GHS",
-    "effective_at":     "2026-06-21T14:32:01Z"
+    "application_id":   "app_3news",
+    "trial_preserved":  false,
+    "payment_id":       "pay_01HXR3M4K2"
   }
 }
 ```

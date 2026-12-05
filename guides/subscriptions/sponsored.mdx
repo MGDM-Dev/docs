@@ -1,14 +1,14 @@
 ---
 title: "Sponsored subscriptions"
-description: "Admin-granted, comped, and gifted access — no charge, no payment recorded, excluded from revenue."
+description: "Grant free access without charging — lifecycle, expiry, notifications, and bulk grants."
 sidebarTitle: "Sponsored"
 ---
 
-A sponsored subscription is one an admin grants directly to a user without running a charge. Same entitlements as a paid sub — different lifecycle, no money.
+A sponsored subscription is one granted directly to a user without running a charge. Same entitlements as a paid sub — different lifecycle, no money.
 
 Use it for:
 
-- Comping accounts (early adopters, beta users, refunds-in-kind).
+- Complimentary access (early adopters, beta users, refunds-in-kind).
 - Internal employee access.
 - Gifted subscriptions.
 - Trial extensions beyond what the plan allows.
@@ -26,21 +26,19 @@ Content-Type: application/json
 
 ### Body
 
-<ParamField path="user_id" type="string" required>
-  The mgPass user to grant access to.
-</ParamField>
+| Field | Required | Meaning |
+|---|---|---|
+| `user_id` | Yes | The mgPass user to grant access to. |
+| `plan_id` | Yes | The plan to grant. Must belong to the same Application as the URL parameter. |
+| `reason` | No | Free-form note, e.g. `Q1 promo winner`. Stored for support and the audit log. |
 
-<ParamField path="plan_id" type="string" required>
-  The plan to grant. Must belong to the same Application as the URL parameter.
-</ParamField>
+There is no `duration_days` and no open-ended option. Every grant lasts one billing interval of the plan. If the plan has a trial, the subscription starts `trialing` and ends at the trial end.
 
-<ParamField path="duration_days" type="number">
-  How long to grant. Defaults to one billing interval of the plan. Set to `0` for an open-ended sponsored sub that never expires until manually cancelled.
-</ParamField>
-
-<ParamField path="reason" type="string">
-  Free-form note shown in the admin console and audit log. e.g. `Q1 promo winner`, `Refund replacement for sub_xxx`.
-</ParamField>
+<Warning>
+  `reason` is shown to the user as "Reason: …" in the gift notification in
+  their account portal. Write it as if the user will read it. It is not shown
+  on the subscription itself.
+</Warning>
 
 ### Response
 
@@ -50,16 +48,15 @@ Content-Type: application/json
   "user_id":         "usr_abc123",
   "application_id":  "app_xxx",
   "plan_id":         "pln_xxx",
-  "plan_slug":       "pro_monthly",
-  "status":          "paused",
+  "status":          "active",
   "sponsored":       true,
-  "current_period_start": "2026-06-21T14:00:00Z",
-  "current_period_end":   "2026-07-21T14:00:00Z",
-  "reason":          "Q1 promo winner"
+  "current_period_start": 1781964000,
+  "current_period_end":   1784556000,
+  "trial_end":       null
 }
 ```
 
-Sponsored subs are created with `sponsored: true`. Status is `trialing` when the plan has `trial_days > 0` (matching the paid path), otherwise `paused`. All three statuses — `trialing`, `paused`, and `active` — count as entitled for [JWT claims](/guides/subscriptions/overview#jwt-entitlements). Treat them identically in your backend.
+Sponsored subs are created with `sponsored: true`. Status is `trialing` when the plan has a trial (matching the paid path), otherwise `active`. Both count as entitled for [JWT claims](/guides/subscriptions/overview#jwt-entitlements), exactly like a paid subscription in the same status. Tell a sponsored subscription apart by `sponsored: true`, not by its status. Times are Unix seconds.
 
 ### Example
 
@@ -75,7 +72,6 @@ const res = await fetch(
     body: JSON.stringify({
       user_id: "usr_abc123",
       plan_id: "pln_xxx",
-      duration_days: 90,
       reason: "Q1 promo winner",
     }),
   }
@@ -95,21 +91,12 @@ A partial unique index in the database prevents duplicate active sponsored subsc
 ```sql
 CREATE UNIQUE INDEX idx_sponsored_unique
   ON subscriptions (user_id, application_id, plan_id)
-  WHERE sponsored = 1 AND status IN ('active', 'paused', 'trialing');
+  WHERE sponsored = 1 AND status IN ('active', 'trialing');
 ```
 
-If you POST a sponsor grant for a user who already has an active sponsored sub on the same plan, the endpoint returns **409 `sponsored_subscription_exists`** with the existing `subscription_id`. This makes the endpoint safe to retry — your job runner won't accidentally create three sponsored subs by retrying a flaky request.
+If you POST a sponsor grant for a user who already has an active sponsored sub on the same plan, the endpoint returns **409 `sponsored_subscription_exists`**. The error does not include the existing subscription's id; look it up with the subscriptions list if you need it. This makes the endpoint safe to retry — your job runner won't accidentally create three sponsored subs by retrying a flaky request.
 
-If you actually want to extend an existing sponsored sub instead of creating a new one, use:
-
-```bash
-curl -X PATCH https://auth.mgpass.net/api/applications/$APP_ID/subscriptions/$SUB_ID/extend \
-  -H "Authorization: Bearer $ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{ "duration_days": 30 }'
-```
-
-The extend endpoint advances `current_period_end` by the requested duration.
+To continue a grant, grant again after it expires. There is no `/extend` endpoint.
 
 ## Bulk grants
 
@@ -120,14 +107,37 @@ POST /v1/sponsored-subscriptions
 X-API-Key: <subscriptions capability key>
 Content-Type: application/json
 
-{ "plan_id": "pln_pro", "user_ids": ["usr_a", "usr_b", ...], "reason": "Q1 promo cohort" }
+{ "plan_id": "plan_pro_monthly", "user_ids": ["usr_a", "usr_b"], "sponsored_by": "Q1 promo cohort" }
 ```
 
+- Body: `plan_id`, `user_ids` (at most 500), plus optional `sponsored_by` and `metadata`.
 - Capped at **500 user_ids** per request (`400 bulk_too_large` above that).
 - Trial-bearing plans put each created sub into `trialing`, same as the single-shot path.
-- Duplicates are skipped per-user — the response separates `created`, `skipped`, and a flat `results` array so you can reconcile against your source list. See [Sponsor subscription → Bulk grants](/api-reference/subscriptions-admin/sponsor-subscription#bulk-grants).
+- The response is `201` with `created`, `skipped`, and `results` arrays. `results` is the same array as `created`:
+
+```json
+{
+  "created": [
+    { "user_id": "usr_a", "status": "created", "subscription_id": "sub_aaa" },
+    { "user_id": "usr_b", "status": "failed: connection reset" }
+  ],
+  "skipped": [
+    { "user_id": "usr_c", "reason": "already_sponsored" }
+  ],
+  "results": [
+    { "user_id": "usr_a", "status": "created", "subscription_id": "sub_aaa" },
+    { "user_id": "usr_b", "status": "failed: connection reset" }
+  ]
+}
+```
+
+- A row skipped as a duplicate lands in `skipped` with `reason: "already_sponsored"`.
+- A row that failed for an infrastructure reason lands in `created` with `status: "failed: <message>"` and no `subscription_id`.
+- Each created row sends `subscription.created`. Bulk grants send **no** email or notification to the users — you own that communication.
 - Rate limit: 5 requests per minute per application id. See [API conventions](/guides/api-conventions#per-tenant-rate-limits).
 - Pass `Idempotency-Key` to make the whole bulk submit safe to retry.
+
+See [Sponsor subscription → Bulk grants](/api-reference/subscriptions-admin/sponsor-subscription#bulk-grants).
 
 ## What sponsored subs skip
 
@@ -137,21 +147,20 @@ Content-Type: application/json
 | Payments table | No row inserted. |
 | Invoices | No invoice generated. |
 | Renewal queue | Not scheduled. The sub just expires at `current_period_end`. |
-| Dunning | None. No `payment_failed`, `past_due`, or `unpaid` ever fires. |
+| Dunning | None. Never sends `payment_failed` or `unpaid`, and is never `past_due`. |
+| Trial-ending notice | None. The user gets no "trial ending" notice. |
 | Revenue analytics | **Excluded.** MRR, ARPU, churn, refund volume — none of it counts sponsored subs. The admin dashboard surfaces sponsored counts as a separate metric. |
 
 ## What sponsored subs do
 
-- Emit `subscription.created` + `subscription.activated` webhooks (so your backend onboarding flow runs normally). The payload includes `sponsored: true` so you can branch if you want to treat it differently.
-- Send the user a notification — by default, an email with the subject `"You've been gifted X"` (where X is the plan name), using a sponsored-specific template that omits payment language.
-- Show up in the user's account portal under Subscriptions with a "Sponsored" badge and the `reason` field visible.
+- Emit a `subscription.created` webhook (so your backend onboarding flow runs normally). The payload includes `sponsored: true` and carries no `amount` or `currency`, so you can branch if you want to treat it differently.
+- Admin grants send the user an email with the subject `"You've been gifted X"` (where X is the plan name), using a sponsored-specific template that omits payment language. Bulk grants send nothing — you own that communication.
+- Show up in the user's account portal under Subscriptions with a "Comp" badge.
 - Issue JWT entitlements identical to a paid sub.
 
 ## Expiration
 
-When `current_period_end` is reached, the sub transitions directly to `expired` (no `unpaid` interlude — there's nothing to dun). A `subscription.expired` webhook fires. To keep the user on the plan, an admin grants another sponsored sub (which creates a new row) or extends the existing one via `/extend`.
-
-If you want a sponsored sub that never expires, set `duration_days: 0` on grant — `current_period_end` is set to a far-future sentinel and no expiration alarm is scheduled.
+Within about 15 minutes after `current_period_end`, the sub transitions directly to `expired` (no `unpaid` interlude — there's nothing to dun) and a `subscription.expired` webhook fires. It stays entitled until then. To keep the user on the plan, grant another sponsored sub after it expires (which creates a new row).
 
 ## Cancellation
 
@@ -167,26 +176,24 @@ Immediate by default — sponsored subs aren't bound by a period the user paid f
 ## Common patterns
 
 <AccordionGroup>
-  <Accordion title="Gift a 1-month trial">
+  <Accordion title="Gift a 1-month subscription">
     ```json
-    { "user_id": "usr_x", "plan_id": "pln_pro", "duration_days": 30, "reason": "Welcome gift" }
+    { "user_id": "usr_x", "plan_id": "plan_pro_monthly", "reason": "Welcome gift" }
     ```
+    The grant lasts one billing interval of the plan.
   </Accordion>
 
-  <Accordion title="Comp an employee with permanent access">
+  <Accordion title="Comp an employee">
     ```json
-    { "user_id": "usr_y", "plan_id": "pln_pro", "duration_days": 0, "reason": "Staff comp" }
+    { "user_id": "usr_y", "plan_id": "plan_pro_monthly", "reason": "Staff comp" }
     ```
+    Grants always expire at the end of one billing interval. Grant again after expiry to continue access.
   </Accordion>
 
   <Accordion title="Refund replacement">
-    Cancel the old paid sub, issue a refund through the payment provider, then grant a sponsored sub for the equivalent remaining time.
+    Cancel the old paid sub, issue a refund through the payment provider, then grant a sponsored sub on the same plan.
     ```json
-    { "user_id": "usr_z", "plan_id": "pln_pro", "duration_days": 18, "reason": "Refund replacement for sub_old" }
+    { "user_id": "usr_z", "plan_id": "plan_pro_monthly", "reason": "Refund replacement for sub_old" }
     ```
-  </Accordion>
-
-  <Accordion title="Extend a current sub">
-    Use `/extend`, not `/sponsor`. Sponsor will return 409 if the sub already exists; extend just pushes the end date out.
   </Accordion>
 </AccordionGroup>

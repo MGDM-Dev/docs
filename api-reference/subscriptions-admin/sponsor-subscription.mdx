@@ -4,7 +4,7 @@ description: "Admin-grants a sponsored subscription to a user without charging a
 api: "POST /api/applications/{id}/subscriptions/sponsor"
 ---
 
-Creates an `active` subscription that's flagged `sponsored = 1` with no `payment_provider` and no authorization. Fires the same `subscription.created` webhook + notification fan-out as a paid path, refreshes the user's entitlement cache, and writes an `application.subscription.sponsored` audit row attributing the grant to the calling admin.
+Creates a subscription that's flagged `sponsored = 1` with no `payment_provider` and no authorization. The grant lasts one billing interval of the plan. It fires a `subscription.created` webhook (with `sponsored: true` and no `amount` or `currency`), emails the user, refreshes the user's entitlement cache, and writes an `application.subscription.sponsored` audit row attributing the grant to the calling admin.
 
 This endpoint lives on the application spine (not under `/api/subscriptions/...`) because the sponsor relationship is per-application.
 
@@ -43,7 +43,7 @@ Requires an admin bearer token with the `applications:write` scope.
 <ResponseField name="user_id" type="string">Echo of the user ID.</ResponseField>
 <ResponseField name="plan_id" type="string">Echo of the plan ID.</ResponseField>
 <ResponseField name="status" type="string">
-  `trialing` when the plan has `trial_days > 0`; `active` otherwise. Trial-respect behavior matches the paid path — sponsored subs on trial-bearing plans start in trial and convert at `trial_end`.
+  `trialing` when the plan has `trial_days > 0`; `active` otherwise. Sponsored subs on trial-bearing plans start in trial and end at `trial_end` — no charge ever runs, so there is no conversion.
 </ResponseField>
 <ResponseField name="sponsored" type="boolean">Always `true`.</ResponseField>
 <ResponseField name="current_period_start" type="number">Unix epoch seconds.</ResponseField>
@@ -104,27 +104,32 @@ POST /v1/sponsored-subscriptions
 X-API-Key: <subscriptions capability key>
 Content-Type: application/json
 
-{ "plan_id": "plan_pro", "user_ids": ["usr_a", "usr_b", "usr_c"], "reason": "..." }
+{ "plan_id": "plan_pro", "user_ids": ["usr_a", "usr_b", "usr_c"], "sponsored_by": "..." }
 ```
 
+- **Body.** `plan_id`, `user_ids` (at most 500), plus optional `sponsored_by` and `metadata`.
 - **Cap.** Maximum **500 user_ids** per request. Above that returns **400 `bulk_too_large`**.
 - **Reserved metadata.** If you send `metadata`, it may not carry a key beginning `momo_` (in any letter case). That is refused with **400 `payment_method_requires_checkout`**, and `details.field` names the key.
 - **Trial respect.** Same as the single-shot endpoint — if the plan has `trial_days > 0`, every successful grant starts in `status='trialing'`.
-- **Partial success.** Duplicate sponsored subs are skipped per-user instead of failing the whole batch. The response carries three arrays:
+- **Partial success.** Duplicate sponsored subs are skipped per-user instead of failing the whole batch. The response is `201` with three arrays, where `results` is the same array as `created`:
 
 ```json
 {
-  "created": ["sub_aaa", "sub_bbb"],
+  "created": [
+    { "user_id": "usr_a", "status": "created", "subscription_id": "sub_aaa" },
+    { "user_id": "usr_b", "status": "created", "subscription_id": "sub_bbb" }
+  ],
   "skipped": [
-    { "user_id": "usr_c", "reason": "sponsored_subscription_exists" }
+    { "user_id": "usr_c", "reason": "already_sponsored" }
   ],
   "results": [
     { "user_id": "usr_a", "status": "created", "subscription_id": "sub_aaa" },
-    { "user_id": "usr_b", "status": "created", "subscription_id": "sub_bbb" },
-    { "user_id": "usr_c", "status": "skipped", "reason": "sponsored_subscription_exists" }
+    { "user_id": "usr_b", "status": "created", "subscription_id": "sub_bbb" }
   ]
 }
 ```
+
+A row that failed for an infrastructure reason appears in `created` with `status: "failed: <message>"` and no `subscription_id`. Each created row sends `subscription.created`. Bulk grants send no email or notification to the users — you own that communication.
 
 - **Rate limit.** 5 requests per minute per application id. See [API conventions → Per-tenant rate limits](/guides/api-conventions#per-tenant-rate-limits).
 - **Idempotency.** Pass `Idempotency-Key` to make the bulk submit safe to retry. See [API conventions → Idempotency-Key](/guides/api-conventions#idempotency-key).

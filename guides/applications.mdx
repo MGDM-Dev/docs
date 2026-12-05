@@ -126,9 +126,11 @@ See the API reference for full request/response shapes:
 
 Webhooks attach to the Application, not to individual capabilities. One Application can register many webhook endpoints — different URLs for different teams, or one URL that filters server-side. Each webhook subscribes to a list of `event_types`, and those event types can come from any capability the Application has enabled:
 
-- **Subscriptions** events: `subscription.created`, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.cancelled`, `subscription.expired`, `subscription.trial_ending`, `subscription.plan_changed`.
-- **Application** lifecycle events: `application.created`, `application.updated`, `application.capability_enabled`, `application.capability_disabled` (useful for monitoring).
-- Additional event families ship with their respective capabilities — see the [Webhooks guide](/guides/webhooks) for the full catalog and HMAC verification recipe.
+- **Subscriptions** events: `subscription.created`, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.cancelled`, `subscription.expired`, `subscription.plan_changed`.
+- **Payment** events: `payment.succeeded`, `payment.failed`, `payment.abandoned`, `payment.late_success_after_cancel`, `payment.refund_updated`.
+- **Mandate** events: `mandate.exhausted`, `mandate.revoked`.
+- **Application** lifecycle: `application.deleting`, sent once as a farewell when the Application is deleted.
+- See the [Webhooks guide](/guides/webhooks) for the full catalog and HMAC verification recipe.
 
 Every delivery is logged in the shared `webhook_deliveries` table — same log for all capabilities, queryable by `application_id` and `webhook_id`.
 

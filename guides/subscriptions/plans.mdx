@@ -64,7 +64,7 @@ Plans are scoped per Application — `pro_monthly` in App A is a different row f
 
 ## Naming and slugs
 
-The `slug` is what shows up everywhere downstream — JWT claims, webhook payloads, analytics, audit logs. Treat it like a public identifier:
+The `slug` is what shows up everywhere downstream — JWT claims, analytics, audit logs. Treat it like a public identifier:
 
 - Use `_` or `-`, not spaces.
 - Pick something stable. Changing a slug after launch is messy because every existing JWT and webhook payload references the old value.
@@ -94,14 +94,14 @@ Set `trial_days > 0` to give new subscribers free access before billing.
     Subscription is created with `status: "trialing"`. The user gets full feature access. Their JWT claim shows `status: "trialing"`.
   </Step>
   <Step title="Trial ends">
-    On day `trial_days`, the engine fires `subscription.activated` and the first charge runs against the stored card. If the charge succeeds, status flips to `active`. If it fails, status flips to `past_due` and dunning starts — see [Lifecycle](/guides/subscriptions/lifecycle).
+    At `trial_end` the first charge runs while the subscription is still `trialing`. Success sends `subscription.activated` and the status becomes `active`. A decline sends `subscription.payment_failed` and the status becomes `past_due`, with any grace counted from the trial end: no paid period was granted. See [Lifecycle](/guides/subscriptions/lifecycle).
   </Step>
   <Step title="Cancel during trial">
     The user (or admin) can cancel during the trial window. Status flips to `cancelled` immediately and no charge ever runs.
   </Step>
 </Steps>
 
-A `subscription.trial_ending` webhook fires roughly 24 hours before the trial converts so you can prompt the user.
+Roughly 24 hours before the trial converts, the user gets a trial-ending reminder by email and in-app notification. This is a notification, not a webhook.
 
 ## Updating plans
 
@@ -123,7 +123,7 @@ Plans aren't immutable, but changes don't propagate retroactively. The engine tr
   </Accordion>
 
   <Accordion title="Slug change">
-    Strongly discouraged after launch. Old JWTs, webhook history, audit logs, and analytics all reference the old slug. If you must rename, treat it as deprecating one plan and migrating subscribers to a new one.
+    Strongly discouraged after launch. Old JWTs, audit logs, and analytics all reference the old slug. If you must rename, treat it as deprecating one plan and migrating subscribers to a new one.
   </Accordion>
 
   <Accordion title="Setting active = false">

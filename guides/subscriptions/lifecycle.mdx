@@ -33,8 +33,8 @@ Every subscription moves through a fixed state machine. The engine schedules ren
    │cancelled │          │ cancelled │ ─────────────────▶│ expired   │
    └──────────┘          └───────────┘                   └───────────┘
 
-   Sponsored subs and manually-paused subs use the `paused` status
-   (no charges; expires at period_end unless extended).
+   Sponsored subs stay `active` (or `trialing`), are never charged,
+   and expire at current_period_end.
 ```
 </Frame>
 
@@ -42,7 +42,7 @@ Every subscription moves through a fixed state machine. The engine schedules ren
 
 <AccordionGroup>
   <Accordion title="trialing">
-    User has a stored card but hasn't been charged yet. Counts as entitled — JWT claim shows `status: "trialing"`. Ends on `trial_days` after creation, when the engine fires `subscription.activated` and runs the first charge.
+    User has a stored card but hasn't been charged yet. Counts as entitled — JWT claim shows `status: "trialing"`. At `trial_end` the first charge runs while the subscription is still `trialing`. Success sends `subscription.activated` and the status becomes `active`. A decline sends `subscription.payment_failed` and the status becomes `past_due`, with any grace counted from the trial end: no paid period was granted.
   </Accordion>
 
   <Accordion title="active">
@@ -66,7 +66,7 @@ Every subscription moves through a fixed state machine. The engine schedules ren
   </Accordion>
 
   <Accordion title="paused">
-    Used by [sponsored subscriptions](/guides/subscriptions/sponsored) (which never charge) and by admin-initiated manual pauses. Behaves like `active` for entitlement but skips renewal scheduling. Expires at `current_period_end` unless extended.
+    Reserved. No current flow sets it, and a `paused` subscription is **not** entitled. Sponsored subscriptions do not use it: they are `active` or `trialing`.
   </Accordion>
 </AccordionGroup>
 
@@ -113,14 +113,14 @@ Every state transition triggers a notification through the notification engine �
 
 Users can mute individual event types per channel from the account portal at `mgpass.net/account/notifications`.
 
-## Sponsored and paused subs
+## Sponsored subs
 
-[Sponsored subscriptions](/guides/subscriptions/sponsored) (admin-granted, no payment) live entirely on the `paused` path:
+[Sponsored subscriptions](/guides/subscriptions/sponsored) (granted without payment):
 
-- Created with `status: "paused"` and `sponsored: 1`.
-- Counted as entitled — JWT claim shows `status: "paused"` and your backend should treat that as allowed.
-- Never run renewal charges. No retries, no dunning.
-- Expire at `current_period_end` unless an admin extends them with another sponsored grant.
+- Created with `status: "active"` (or `"trialing"` when the plan has a trial) and `sponsored: true`.
+- Entitled exactly like a paid subscription in the same status.
+- Never charged. No retries, no dunning, never `past_due`, and no trial-ending notice.
+- Within about 15 minutes after `current_period_end` they become `expired` and `subscription.expired` fires. To continue, grant again after it expires.
 
 Sponsored subs are excluded from revenue analytics (`MRR`, `ARPU`, `churn`) — see the operator analytics dashboard (requires the `mgpass:admin` scope).
 
@@ -140,4 +140,4 @@ Cancelling from the subscription page in the [account portal](https://mgpass.net
 
 - [Subscription webhooks](/guides/subscriptions/webhooks) — payload reference for every `subscription.*` event
 - [Plan changes](/guides/subscriptions/changes) — how upgrades/downgrades interact with the period boundary
-- [Sponsored subscriptions](/guides/subscriptions/sponsored) — the `paused` path in full
+- [Sponsored subscriptions](/guides/subscriptions/sponsored) — grants in full

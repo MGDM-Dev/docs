@@ -40,7 +40,7 @@ Every artifact a subscription produces carries its currency:
 | Revenue analytics | aggregates per currency (MRR for GHS plans is separate from MRR for USD plans) |
 | Account portal | localized |
 
-Money-bearing webhook events (`subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.plan_changed`) **always** include both `amount` and `currency` — never one without the other. See [Subscription webhooks](/guides/subscriptions/webhooks).
+Money-bearing webhook events (`subscription.created` from a paid or trial checkout, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.plan_changed`) **always** include both `amount` and `currency` — never one without the other. `subscription.created` from a sponsored grant carries no amount. See [Subscription webhooks](/guides/subscriptions/webhooks).
 
 ## Provider prerequisite
 
@@ -77,19 +77,19 @@ When mobile money repeat payments ship and are integrated, this gate may relax.
 {
   "event_type": "subscription.renewed",
   "data": {
-    "subscription_id": "sub_xxx",
+    "subscription_id": "sub_01HXR7Q2ZK",
     "user_id":         "usr_abc123",
-    "application_id":  "app_xxx",
-    "plan_slug":       "pro_monthly_usd",
-    "amount":          500,
+    "plan_id":         "plan_pro_monthly_usd",
+    "application_id":  "app_3news",
+    "status":          "active",
+    "amount":          500,        // USD 5.00 in cents
     "currency":        "USD",
-    "period_start":    "2026-06-21T00:00:00Z",
-    "period_end":      "2026-07-21T00:00:00Z"
+    "payment_id":      "pay_01HXR3M4K2"
   }
 }
 ```
 
-Always read both `amount` and `currency`. Don't assume currency from the plan slug — for analytics you want the value the payment actually settled in.
+Always read both `amount` and `currency`. Don't assume currency from the plan id — for analytics you want the value the payment actually settled in.
 
 ## Currency in JWT claims
 

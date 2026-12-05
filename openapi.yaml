@@ -729,8 +729,11 @@ paths:
       tags: [Sponsored Subscriptions]
       summary: Admin-grant a sponsored subscription (bypasses the payment provider)
       description: |
-        Idempotent — a partial unique index on `(application_id, user_id, plan_id, status='active')`
-        prevents duplicates. Sponsored subscriptions are excluded from revenue aggregates.
+        The grant lasts one billing interval of the plan. A partial unique index on
+        `(application_id, user_id, plan_id, status='active')` prevents duplicates:
+        a second active sponsored subscription for the same user and plan is refused
+        with 409 `sponsored_subscription_exists`. Sponsored subscriptions are excluded
+        from revenue aggregates. Sends `subscription.created` and emails the user.
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
       requestBody:
@@ -743,9 +746,7 @@ paths:
               properties:
                 user_id: { type: string }
                 plan_id: { type: string }
-                ends_at: { type: [string, "null"], format: date-time }
-                reason: { type: string }
-                idempotency_key: { type: string }
+                reason: { type: string, description: 'Stored for support and the audit log; also shown to the user as "Reason: …" in the gift notification in their account portal.' }
       responses:
         '201':
           description: Sponsored subscription created.
@@ -1394,6 +1395,72 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
+
+  /v1/sponsored-subscriptions:
+    post:
+      operationId: tenantBulkSponsorSubscriptions
+      tags: [Sponsored Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — bulk-grant sponsored subscriptions
+      description: |
+        Grants a sponsored subscription per user id (at most 500). Sends `subscription.created`
+        for each created row. Sends no email or notification to the users. Rate limit:
+        5 requests per minute per application.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema: { type: string }
+          description: Makes the whole bulk submit safe to retry.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_id, user_ids]
+              properties:
+                plan_id: { type: string }
+                user_ids: { type: array, items: { type: string }, maxItems: 500 }
+                sponsored_by: { type: string }
+                metadata: { type: object, additionalProperties: true }
+      responses:
+        '201':
+          description: Bulk grant result. `results` is the same array as `created`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created:
+                    type: array
+                    items:
+                      type: object
+                      required: [user_id, status]
+                      properties:
+                        user_id: { type: string }
+                        status: { type: string, description: '`created`, or `failed: <message>` when the row failed for an infrastructure reason.' }
+                        subscription_id: { type: string, description: 'Present when `status` is `created`; absent on failed rows.' }
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      required: [user_id, reason]
+                      properties:
+                        user_id: { type: string }
+                        reason: { type: string, example: already_sponsored }
+                  results:
+                    type: array
+                    description: Same array as `created`.
+                    items:
+                      type: object
+                      required: [user_id, status]
+                      properties:
+                        user_id: { type: string }
+                        status: { type: string }
+                        subscription_id: { type: string }
+        '400':
+          description: More than 500 user ids (`bulk_too_large`).
 
   /v1/checkout:
     post:
@@ -5054,17 +5121,17 @@ components:
     WebhookEventEnvelope:
       type: object
       description: |
-        Canonical envelope for every webhook event. The body shape varies by `type`; see
-        `WebhookEvent` for the discriminated union of typed payloads. Verify the request with
-        the HMAC-SHA256 `X-MGPass-Signature` header using your webhook's raw `webhook_secret`.
-      required: [id, type, created_at, application_id, data]
+        Canonical envelope for every webhook event. These are the only four top-level keys.
+        The `data` shape varies by `event_type`; see `WebhookEvent` for the discriminated
+        union of typed payloads. Verify the request with the `X-Mgpass-Signature` header
+        (lowercase hex HMAC-SHA256 of `"<X-Mgpass-Timestamp>.<raw body>"`) using your
+        webhook's raw `webhook_secret`. `event_id` is stable across retries: deduplicate on it.
+      required: [event_id, event_type, data, timestamp]
       properties:
-        id: { type: string }
-        type: { type: string }
-        created_at: { type: string, format: date-time }
-        application_id: { type: string }
-        livemode: { type: boolean }
+        event_id: { type: string, description: 'Stable across retries of one event (prefix `whe_`).' }
+        event_type: { type: string }
         data: { type: object, additionalProperties: true }
+        timestamp: { type: string, format: date-time, description: 'ISO-8601 string. A different value in a different format from the `X-Mgpass-Timestamp` header (Unix seconds).' }
 
     WebhookEvent:
       oneOf:
@@ -5075,86 +5142,108 @@ components:
         - $ref: '#/components/schemas/EventSubscriptionUnpaid'
         - $ref: '#/components/schemas/EventSubscriptionCancelled'
         - $ref: '#/components/schemas/EventSubscriptionExpired'
-        - $ref: '#/components/schemas/EventSubscriptionTrialEnding'
         - $ref: '#/components/schemas/EventSubscriptionPlanChanged'
-        - $ref: '#/components/schemas/EventApplicationCreated'
-        - $ref: '#/components/schemas/EventApplicationUpdated'
-        - $ref: '#/components/schemas/EventApplicationDeleted'
-        - $ref: '#/components/schemas/EventApplicationOauthEnabled'
-        - $ref: '#/components/schemas/EventApplicationOauthDisabled'
-        - $ref: '#/components/schemas/EventApplicationRewardsEnabled'
-        - $ref: '#/components/schemas/EventApplicationRewardsDisabled'
-        - $ref: '#/components/schemas/EventApplicationSubscriptionsEnabled'
-        - $ref: '#/components/schemas/EventApplicationSubscriptionsDisabled'
+        - $ref: '#/components/schemas/EventPaymentSucceeded'
+        - $ref: '#/components/schemas/EventPaymentFailed'
+        - $ref: '#/components/schemas/EventPaymentAbandoned'
+        - $ref: '#/components/schemas/EventPaymentLateSuccessAfterCancel'
+        - $ref: '#/components/schemas/EventPaymentRefundUpdated'
+        - $ref: '#/components/schemas/EventMandateExhausted'
+        - $ref: '#/components/schemas/EventMandateRevoked'
+        - $ref: '#/components/schemas/EventApplicationDeleting'
       discriminator:
-        propertyName: type
+        propertyName: event_type
 
     EventSubscriptionCreated:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.created }
+            event_type: { type: string, const: subscription.created }
             data:
               type: object
+              description: 'Paid or trial checkout: status, amount, currency, payment_id. Sponsored: status, sponsored=true, payment_id=null, no amount or currency.'
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                amount: { type: integer }
-                currency: { type: string, enum: [GHS, USD] }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                status: { type: string }
+                amount: { type: integer, description: 'Minor units. Absent on sponsored creates.' }
+                currency: { type: string, enum: [GHS, USD], description: 'Absent on sponsored creates.' }
+                sponsored: { type: boolean, description: 'Present and true on sponsored creates only.' }
+                payment_id: { type: [string, "null"], description: 'The mgPass payment id (`pay_…`). Null, never absent, when nothing was charged.' }
 
     EventSubscriptionActivated:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.activated }
+            event_type: { type: string, const: subscription.activated }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                amount: { type: integer }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                status: { type: string, const: active }
+                amount: { type: integer, description: 'Minor units.' }
                 currency: { type: string, enum: [GHS, USD] }
+                payment_id: { type: [string, "null"] }
 
     EventSubscriptionRenewed:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.renewed }
+            event_type: { type: string, const: subscription.renewed }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                invoice: { $ref: '#/components/schemas/Invoice' }
-                amount: { type: integer }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                status: { type: string, const: active }
+                amount: { type: integer, description: 'Minor units.' }
                 currency: { type: string, enum: [GHS, USD] }
+                payment_id: { type: [string, "null"] }
 
     EventSubscriptionPaymentFailed:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.payment_failed }
+            event_type: { type: string, const: subscription.payment_failed }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                payment: { $ref: '#/components/schemas/OneOffPayment' }
-                amount: { type: integer }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                retry_count: { type: integer }
+                failure_reason: { type: string }
+                amount: { type: integer, description: 'Minor units.' }
                 currency: { type: string, enum: [GHS, USD] }
-                attempt: { type: integer }
 
     EventSubscriptionUnpaid:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.unpaid }
+            event_type: { type: string, const: subscription.unpaid }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                amount: { type: integer }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                retry_count: { type: integer }
+                failure_reason: { type: string }
+                amount: { type: integer, description: 'Minor units.' }
                 currency: { type: string, enum: [GHS, USD] }
 
     EventSubscriptionCancelled:
@@ -5162,151 +5251,130 @@ components:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.cancelled }
+            event_type: { type: string, const: subscription.cancelled }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                cancelled_by: { type: string, enum: [user, admin, system] }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
+                cancelled_by: { type: string }
+                immediate: { type: boolean }
 
     EventSubscriptionExpired:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.expired }
+            event_type: { type: string, const: subscription.expired }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-
-    EventSubscriptionTrialEnding:
-      allOf:
-        - $ref: '#/components/schemas/WebhookEventEnvelope'
-        - type: object
-          properties:
-            type: { type: string, const: subscription.trial_ending }
-            data:
-              type: object
-              properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
-                trial_end: { type: string, format: date-time }
+                subscription_id: { type: string }
+                user_id: { type: string }
+                plan_id: { type: string }
+                application_id: { type: string }
 
     EventSubscriptionPlanChanged:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: subscription.plan_changed }
+            event_type: { type: string, const: subscription.plan_changed }
             data:
               type: object
               properties:
-                subscription: { $ref: '#/components/schemas/Subscription' }
+                subscription_id: { type: string }
+                user_id: { type: string }
                 previous_plan_id: { type: string }
                 new_plan_id: { type: string }
-                proration: { $ref: '#/components/schemas/ProrationPreview' }
-
-    EventApplicationCreated:
-      allOf:
-        - $ref: '#/components/schemas/WebhookEventEnvelope'
-        - type: object
-          properties:
-            type: { type: string, const: application.created }
-            data:
-              type: object
-              properties:
-                application: { $ref: '#/components/schemas/Application' }
-
-    EventApplicationUpdated:
-      allOf:
-        - $ref: '#/components/schemas/WebhookEventEnvelope'
-        - type: object
-          properties:
-            type: { type: string, const: application.updated }
-            data:
-              type: object
-              properties:
-                application: { $ref: '#/components/schemas/Application' }
-
-    EventApplicationDeleted:
-      allOf:
-        - $ref: '#/components/schemas/WebhookEventEnvelope'
-        - type: object
-          properties:
-            type: { type: string, const: application.deleted }
-            data:
-              type: object
-              properties:
+                charge_amount: { type: integer, description: 'Minor units. Equals `amount`.' }
+                amount: { type: integer, description: 'Minor units.' }
+                currency: { type: string, enum: [GHS, USD] }
                 application_id: { type: string }
+                trial_preserved: { type: boolean }
+                payment_id: { type: [string, "null"], description: 'Null when nothing was charged.' }
 
-    EventApplicationOauthEnabled:
+    EventPaymentSucceeded:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: application.oauth.enabled }
+            event_type: { type: string, const: payment.succeeded }
             data:
               type: object
-              properties:
-                application_id: { type: string }
-                capability: { $ref: '#/components/schemas/ApplicationOAuthCapability' }
+              description: 'One-off payment payload. See the Webhooks guide payment-events section.'
 
-    EventApplicationOauthDisabled:
+    EventPaymentFailed:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: application.oauth.disabled }
+            event_type: { type: string, const: payment.failed }
             data:
               type: object
-              properties:
-                application_id: { type: string }
+              description: 'One-off payment payload. See the Webhooks guide payment-events section.'
 
-    EventApplicationRewardsEnabled:
+    EventPaymentAbandoned:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: application.rewards.enabled }
+            event_type: { type: string, const: payment.abandoned }
             data:
               type: object
-              properties:
-                application_id: { type: string }
-                capability: { $ref: '#/components/schemas/ApplicationRewardsCapability' }
+              description: 'One-off payment payload. See the Webhooks guide payment-events section.'
 
-    EventApplicationRewardsDisabled:
+    EventPaymentLateSuccessAfterCancel:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: application.rewards.disabled }
+            event_type: { type: string, const: payment.late_success_after_cancel }
             data:
               type: object
-              properties:
-                application_id: { type: string }
+              description: 'One-off payment payload. See the Webhooks guide payment-events section.'
 
-    EventApplicationSubscriptionsEnabled:
+    EventPaymentRefundUpdated:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: application.subscriptions.enabled }
+            event_type: { type: string, const: payment.refund_updated }
             data:
               type: object
-              properties:
-                application_id: { type: string }
-                capability: { $ref: '#/components/schemas/ApplicationSubscriptionsCapability' }
+              description: 'Refund payload. See the Webhooks guide payment-events section.'
 
-    EventApplicationSubscriptionsDisabled:
+    EventMandateExhausted:
       allOf:
         - $ref: '#/components/schemas/WebhookEventEnvelope'
         - type: object
           properties:
-            type: { type: string, const: application.subscriptions.disabled }
+            event_type: { type: string, const: mandate.exhausted }
             data:
               type: object
-              properties:
-                application_id: { type: string }
+              description: 'Mandate payload, carried in the delivery data.'
+
+    EventMandateRevoked:
+      allOf:
+        - $ref: '#/components/schemas/WebhookEventEnvelope'
+        - type: object
+          properties:
+            event_type: { type: string, const: mandate.revoked }
+            data:
+              type: object
+              description: 'Mandate payload, carried in the delivery data.'
+
+    EventApplicationDeleting:
+      allOf:
+        - $ref: '#/components/schemas/WebhookEventEnvelope'
+        - type: object
+          properties:
+            event_type: { type: string, const: application.deleting }
+            data:
+              type: object
+              description: 'Farewell event sent once when the application is deleted.'
 
     ProrationPreview:
       type: object
