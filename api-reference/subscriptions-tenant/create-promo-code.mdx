@@ -4,46 +4,49 @@ description: "Create a promo code scoped to the calling application."
 api: "POST /v1/promo-codes"
 ---
 
-Provisions a redeemable promo code. The code is scoped to the application keyed by `X-API-Key`. Restrict it to specific plans with `plan_ids`, and cap usage with `max_redemptions` and/or `per_user_limit`.
+Provisions a promo code for the application keyed by `X-API-Key`. Restrict it to specific plans with `plan_ids`, and cap usage with `max_redemptions` and/or `per_user_limit`.
+
+A promo code takes its discount off the **first payment** of a subscription started through [checkout](/api-reference/subscriptions-tenant/create-checkout-session). The buyer enters the code on the checkout page, or you pass `promo_code_id` when you create the session. The page then shows the discounted price and charges it. Renewals are charged at the plan price.
+
+- A code works only on its own application's plans.
+- A plan with a free trial takes no promo code.
+- The discounted charge never goes below GHS 0.10 / USD 0.10, the smallest charge the checkout can take.
+- A code is counted as used when a discounted payment completes a checkout. That is what `max_redemptions` and `per_user_limit` count.
 
 Requires the `X-API-Key` header with a Subscriptions capability key.
 
 ## Body
 
 <ParamField body="code" type="string" required>
-  The literal code users type (e.g. `LAUNCH50`). Case-sensitive at storage; validation is case-insensitive.
+  The code buyers type (e.g. `LAUNCH50`): 1–64 letters, digits, `-` or `_`, starting with a letter or digit. Codes are unique across mgPass ignoring letter case, and buyers may type them in any case.
 </ParamField>
 
 <ParamField body="discount_type" type="string" required>
   `percent` or `fixed_amount`.
 </ParamField>
 
-<ParamField body="discount_value" type="number" required>
-  For `percent`, the percentage (e.g. `50` = 50% off). For `fixed_amount`, minor units (e.g. `500` = GHS 5.00 off).
+<ParamField body="discount_value" type="integer" required>
+  A whole number. For `percent`, the percentage from 1 to 100 (e.g. `50` = 50% off). The discount rounds down to the minor unit. For `fixed_amount`, minor units of the plan's currency (e.g. `500` = GHS 5.00 off).
 </ParamField>
 
-<ParamField body="duration" type="string">
-  `once` (one billing period), `repeating` (N months — use `duration_months`), or `forever` (every renewal).
+<ParamField body="duration" type="string" default="once">
+  `once`, the only value taken: the discount applies to the first payment. `repeating` and `forever` are refused.
 </ParamField>
 
-<ParamField body="duration_months" type="number">
-  Number of months for `duration=repeating`.
+<ParamField body="max_redemptions" type="integer">
+  Cap across all buyers. Omit or `0` for unlimited.
 </ParamField>
 
-<ParamField body="max_redemptions" type="number">
-  Global cap across all users. Omit for unlimited.
-</ParamField>
-
-<ParamField body="per_user_limit" type="number">
-  Maximum redemptions per individual user.
+<ParamField body="per_user_limit" type="integer" default="1">
+  How many times one buyer may use the code. `0` for unlimited.
 </ParamField>
 
 <ParamField body="plan_ids" type="string[]">
-  Restrict the code to specific plans. Sent as an array — stored JSON-encoded. Omit to allow on every plan in the application.
+  Restrict the code to these plans of this application. Omit to allow it on every plan in the application.
 </ParamField>
 
-<ParamField body="expires_at" type="number">
-  Unix epoch seconds. After this, validation fails.
+<ParamField body="expires_at" type="integer">
+  Unix time in seconds. After this, the code is refused.
 </ParamField>
 
 <ParamField body="active" type="boolean" default="true">
@@ -55,13 +58,15 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 `201 Created`.
 
 <ResponseField name="success" type="boolean">Always `true`.</ResponseField>
+<ResponseField name="id" type="string">The promo code's id, e.g. `prc_…`. Pass it as `promo_code_id` to [Create checkout session](/api-reference/subscriptions-tenant/create-checkout-session).</ResponseField>
 
 ## Errors
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_request` | Missing `code`, `discount_type`, or `discount_value`. |
+| 400 | `invalid_request` | A required field is missing, or a field is out of range: a `code` that is not 1–64 letters, digits, `-` or `_`; a `discount_value` that is not a whole number in range; a `duration` other than `once`; `duration_months`; a negative `max_redemptions` or `per_user_limit`; `plan_ids` naming a plan this application does not have; an `expires_at` that is not Unix seconds. Nothing is stored. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 409 | `promo_code_exists` | A code with the same text, ignoring letter case, already exists. |
 
 <CodeGroup>
 

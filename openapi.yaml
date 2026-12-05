@@ -1125,7 +1125,11 @@ paths:
           description: Promo code created.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PromoCode' }
+              schema: { $ref: '#/components/schemas/PromoCodeCreated' }
+        '400':
+          description: '`invalid_request` — a field is missing or out of range, `plan_ids` names a plan of another application, or `application_id` names no application.'
+        '409':
+          description: '`promo_code_exists` — the code exists already, ignoring letter case.'
 
   /api/subscriptions/promo-codes/{id}:
     get:
@@ -1375,24 +1379,18 @@ paths:
       operationId: tenantApplyPromoCode
       tags: [Subscriptions]
       security: [{ tenantApiKey: [] }]
-      summary: Tenant — apply a promo code to a subscription
+      summary: Tenant — apply a promo code to a subscription (refused)
+      deprecated: true
+      description: |
+        Refused. A promo code is taken off the first payment at checkout; pass
+        `promo_code_id` to POST /v1/checkout instead.
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [code]
-              properties:
-                code: { type: string }
       responses:
-        '200':
-          description: Updated subscription.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Subscription' }
+        '400':
+          description: '`promo_requires_checkout` — always.'
+        '404':
+          description: Subscription does not exist or belongs to a different application.
 
   /v1/subscriptions/{id}/reactivate:
     post:
@@ -1595,7 +1593,11 @@ paths:
           description: Promo code created.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/PromoCode' }
+              schema: { $ref: '#/components/schemas/PromoCodeCreated' }
+        '400':
+          description: '`invalid_request` — a field is missing or out of range, or `plan_ids` names a plan this application does not have.'
+        '409':
+          description: '`promo_code_exists` — the code exists already, ignoring letter case.'
 
   /v1/notifications:
     post:
@@ -5089,20 +5091,29 @@ components:
     PromoCodeCreate:
       type: object
       required: [code, discount_type, discount_value]
+      description: |
+        A promo code takes its discount off the first payment of a subscription
+        started through checkout; renewals are charged at the plan price.
       properties:
-        code: { type: string }
-        application_id: { type: string }
-        discount_type: { type: string, enum: [percent, amount, trial_extension] }
-        discount_value: { type: integer }
-        currency: { type: string, enum: [GHS, USD] }
-        max_redemptions: { type: integer }
-        per_user_limit: { type: integer, default: 1 }
-        applies_to_plan_ids:
-          type: array
+        code: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$', description: 'Unique across mgPass ignoring letter case; buyers may type it in any case.' }
+        application_id: { type: [string, "null"], description: 'Admin API only. Omit or null for a code valid on every application. The tenant API always uses the calling application.' }
+        discount_type: { type: string, enum: [percent, fixed_amount] }
+        discount_value: { type: integer, minimum: 1, description: 'percent: 1-100. fixed_amount: minor units of the plan currency, up to 100000000.' }
+        duration: { type: string, enum: [once], default: once }
+        max_redemptions: { type: integer, minimum: 0, default: 0, description: '0 = unlimited.' }
+        per_user_limit: { type: integer, minimum: 0, default: 1, description: '0 = unlimited.' }
+        plan_ids:
+          type: [array, "null"]
           items: { type: string }
-        starts_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time }
-        is_active: { type: boolean, default: true }
+          description: 'Plans of the code''s application. Omit for every plan.'
+        expires_at: { type: [integer, "null"], description: 'Unix seconds.' }
+        active: { type: boolean, default: true }
+
+    PromoCodeCreated:
+      type: object
+      properties:
+        success: { type: boolean }
+        id: { type: string }
 
     Seat:
       type: object
