@@ -54,9 +54,10 @@ These are refused with **400 `payment_method_requires_checkout`**. The error's `
 - `paystack_subscription_code`
 - `paystack_email_token`
 - `hubtel_recurring_ref`
+- `payment_provider: "hubtel"`
 - any `metadata` key beginning `momo_`
 
-`null` and `""` count as not sent.
+`null` and `""` count as not sent. Mobile-money methods attach through checkout.
 
 ### Promo codes are refused
 
@@ -75,9 +76,9 @@ If the plan has `trial_days > 0`, the subscription is created with `status='tria
 | Status | Code | When |
 |--------|------|------|
 | 400 | `invalid_request` | Missing `user_id` or `plan_id`. |
-| 400 | `payment_method_requires_checkout` | The request names a payment method: a card authorization, a provider subscription code or email token, a mobile money recurring reference, or a `metadata` key beginning `momo_`. `details.field` names which one. Attach payment methods through checkout. |
+| 400 | `payment_method_requires_checkout` | The request names a payment method: a card authorization, a provider subscription code or email token, a mobile money recurring reference, `payment_provider: "hubtel"`, or a `metadata` key beginning `momo_`. `details.field` names which one. Attach payment methods through checkout. |
 | 400 | `promo_requires_checkout` | The request names a `promo_code_id`. Promo codes apply at checkout. |
-| 400 | `annual_requires_card` | `interval=annual` + `payment_provider=hubtel`. Annual plans are card-only until mobile money recurring billing ships. |
+| 422 | `authorization_not_chargeable` | An import whose proof charge is not in the plan's currency. `details.reason` is `currency_mismatch`: import the subscriber onto a plan in the currency they already pay in. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Plan does not exist or belongs to a different application. |
 | 409 | `idempotency_key_conflict` | Same `Idempotency-Key` resent with a different body. |

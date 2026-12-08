@@ -40,7 +40,7 @@ Every artifact a subscription produces carries its currency:
 | Revenue analytics | aggregates per currency (MRR for GHS plans is separate from MRR for USD plans) |
 | Account portal | localized |
 
-Money-bearing webhook events (`subscription.created` from a paid or trial checkout, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.plan_changed`) **always** include both `amount` and `currency` — never one without the other. `subscription.created` from a sponsored grant carries no amount. See [Subscription webhooks](/guides/subscriptions/webhooks).
+Money-bearing webhook events (`subscription.created` from a paid or trial checkout, `subscription.activated`, `subscription.renewed`, `subscription.payment_failed`, `subscription.unpaid`, `subscription.plan_changed`) **always** include both `amount` and `currency` — never one without the other. `subscription.created` from a sponsored grant carries no amount. `subscription.created` from an adopted recurring invoice carries the plan amount and currency with `payment_id: null`. See [Subscription webhooks](/guides/subscriptions/webhooks).
 
 ## Provider prerequisite
 
@@ -57,19 +57,9 @@ If your account doesn't have USD enabled and a user tries to check out on a USD 
 
 Confirm currency support with your payment provider before launching USD plans. The mgPass developer console shows a warning banner on the Subscriptions capability page if it detects no USD-enabled charges have ever succeeded.
 
-## The annual + mobile-money rejection
+## Annual plans and mobile money
 
-There's one hard-coded rule that interacts with currency choice:
-
-<Warning>
-  **Annual plans cannot be paid with mobile money.** The engine rejects `POST /v1/checkout` with 400 `annual_requires_card` when `plan.interval === "annual"` and `payment_provider === "hubtel"`.
-</Warning>
-
-Why: [mobile money repeat payments](/guides/subscriptions/overview#billing-rails) are deferred, so the engine can't auto-renew a mobile-money charge. For monthly/weekly plans this just means renewal silently falls back to manual reactivation (which is annoying but recoverable); for annual plans the gap between charges is too long to be safe, so the combo is blocked outright.
-
-This rule is checked at session create time, not at plan create time — you can have an annual plan and a mobile-money-enabled checkout coexist; the user just can't pick mobile money for that plan.
-
-When mobile money repeat payments ship and are integrated, this gate may relax.
+Annual plans can be paid by card or mobile money — there is no per-interval restriction on the payment method. New MTN and Telecel subscribers on GHS plans approve once at checkout, and their renewals debit with no prompt; other mobile-money subscriptions still renew through an approval prompt on the subscriber's handset each cycle.
 
 ## Currency in webhook payloads
 

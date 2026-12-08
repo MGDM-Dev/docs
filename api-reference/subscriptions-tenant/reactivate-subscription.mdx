@@ -31,6 +31,7 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 | Status | Code | When |
 |--------|------|------|
 | 400 | `invalid_request` | Missing `payment_method_id`. |
+| 400 | `adopted_invoice_fixed_terms` | The subscription is billed by an adopted recurring invoice with fixed terms. Cancel it and subscribe again instead. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
 

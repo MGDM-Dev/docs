@@ -35,6 +35,7 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 | 400 | `invalid_request` | `immediate` is present and not a JSON boolean. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
+| 503 | `adopted_invoice_cancel_pending` | The recurring invoice could not be cancelled, so the subscription was left unchanged. Retrying the cancel is safe. |
 
 <CodeGroup>
 

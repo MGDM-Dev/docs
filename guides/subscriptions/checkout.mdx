@@ -62,7 +62,7 @@ mgPass offers two ways to take a subscription payment. Both flows hit the same `
   </Step>
 
   <Step title="User pays">
-    The user lands on `pay.mgpass.net` (mgPass-hosted, mobile-responsive), fills in card details, and submits.
+    The user lands on `pay.mgpass.net` (mgPass-hosted, mobile-responsive), fills in card details or a mobile-money number and network, and submits. When the number's prefix names a network, that network is used even if another was picked.
   </Step>
 
   <Step title="Return to your site">
@@ -203,7 +203,7 @@ Manage origins via the developer console or the management API. Wildcards aren't
 
 ## Limiting payment methods
 
-Pass `allowed_methods` on session create to offer only some payment methods: a non-empty array with no duplicates, drawn from `"card"` and `"mobile_money"`. Omit it to offer both. The hosted and embedded checkout show only the allowed methods — for example, an annual plan that must be paid by card uses `["card"]`.
+Pass `allowed_methods` on session create to offer only some payment methods: a non-empty array with no duplicates, drawn from `"card"` and `"mobile_money"`. Omit it to offer both. The hosted and embedded checkout show only the allowed methods — for example, `["card"]` offers card only.
 
 ```json
 {

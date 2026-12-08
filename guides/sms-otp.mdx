@@ -5,16 +5,16 @@ description: "Configure and use SMS one-time passwords for user verification in 
 
 ## Overview
 
-mgPass supports SMS-based one-time password (OTP) verification. This is used for phone number verification, passwordless sign-in, and as a second factor in MFA flows.
+mgPass supports one-time password (OTP) verification to a phone. This is used for phone number verification, passwordless sign-in, and as a second factor in MFA flows. The code goes by WhatsApp first and falls back to SMS automatically — at once if delivery fails, or about 20 seconds after sending if delivery stays unconfirmed. Either message carries the same code.
 
 ## How OTP Works
 
 <Steps>
   <Step title="Request OTP">
-    The application requests an OTP for a phone number. mgPass generates a 6-digit code and sends it via SMS.
+    The application requests an OTP for a phone number. mgPass generates a 6-digit code and sends it via WhatsApp first, with SMS as the automatic fallback.
   </Step>
-  <Step title="User receives SMS">
-    The user receives an SMS with the code. The message includes the code and a note that it expires in 10 minutes.
+  <Step title="User receives the code">
+    The user receives the code, usually on WhatsApp and otherwise by SMS. The message includes the code and a note that it expires in 10 minutes.
   </Step>
   <Step title="Verify OTP">
     The application submits the code. mgPass verifies it against the stored code, checking expiry and attempt count.

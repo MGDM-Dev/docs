@@ -1337,6 +1337,8 @@ paths:
               schema: { $ref: '#/components/schemas/Subscription' }
         '400':
           description: '`invalid_request` — `immediate` is present and not a JSON boolean.'
+        '503':
+          description: '`adopted_invoice_cancel_pending` — the recurring invoice could not be cancelled, so the subscription was left unchanged. Retrying the cancel is safe.'
 
   /v1/subscriptions/{id}/change-plan:
     post:
@@ -1372,7 +1374,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
         '400':
-          description: '`invalid_request` (missing or unchanged plan), `invalid_state` (status is not `active` or `trialing`), or `upgrade_requires_card` (the change costs money and no card is on file).'
+          description: '`invalid_request` (missing or unchanged plan), `invalid_state` (status is not `active` or `trialing`), `upgrade_requires_card` (the change costs money and no card is on file), or `adopted_invoice_fixed_terms` (the subscription is billed by an adopted recurring invoice with fixed terms).'
 
   /v1/subscriptions/{id}/apply-promo:
     post:
@@ -1406,6 +1408,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
+        '400':
+          description: '`invalid_request` — `payment_method_id` is missing. `adopted_invoice_fixed_terms` — the subscription is billed by an adopted recurring invoice with fixed terms.'
 
   /v1/subscriptions/{id}/resume:
     post:
@@ -1428,7 +1432,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
         '400':
-          description: '`invalid_state` — no cancellation is pending, the status is not `active` or `trialing`, the current period has ended, or the subscription is managed by the payment provider and cannot be resumed.'
+          description: '`invalid_state` — no cancellation is pending, the status is not `active` or `trialing`, the current period has ended, or the subscription is managed by the payment provider and cannot be resumed. `adopted_invoice_fixed_terms` — the subscription is billed by an adopted recurring invoice with fixed terms.'
         '404':
           description: Subscription does not exist or belongs to a different application.
 
@@ -1508,8 +1512,8 @@ paths:
         Returns either a hosted checkout URL (`pay.mgpass.net/checkout/:sessionId`)
         or an embeddable session ID for use with `mgpass.checkout.open(...)`.
 
-        Mobile money cannot be paired with `interval=annual` plans — pass a card-capable
-        provider for annual plans.
+        Card and mobile money are both accepted on every interval, including
+        `interval=annual`.
       requestBody:
         required: true
         content:
@@ -1632,6 +1636,53 @@ paths:
                 type: object
                 properties:
                   notification_id: { type: string }
+
+  /v1/hubtel/recurring-callbacks:
+    post:
+      operationId: tenantForwardRecurringCallback
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — forward a recurring-invoice debit callback
+      description: |
+        Forwards the raw debit callback for an adopted recurring invoice, so the
+        invoice's debits keep settling the subscription. Send the callback body
+        unchanged: `ResponseCode` plus its `Data` object naming the debit's
+        `ClientReference` and `RecurringInvoiceId`. The endpoint answers 200 at
+        once; settlement runs after the response through a server status check,
+        with a sweep as the backstop. A debit at or below the adoption cutover
+        answers `{received: true, status: "already_owned"}` and is not
+        checked. Rate limit: 120 requests per minute per application.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ResponseCode, Data]
+              properties:
+                ResponseCode: { type: string, description: 'The callback result code.' }
+                Data:
+                  type: object
+                  additionalProperties: true
+                  properties:
+                    ClientReference: { type: string, description: 'The adopted debit reference.' }
+                    RecurringInvoiceId: { type: string, description: 'The adopted invoice id, 32 lowercase hex.' }
+      responses:
+        '200':
+          description: '`{received: true}` — the hint was taken. Debits at or below the adoption cutover add `status: "already_owned"`.'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  received: { type: boolean }
+                  status: { type: string }
+        '400':
+          description: '`invalid_request` — the body is not a recurring callback (`ResponseCode` + `Data`), the `ClientReference` is not an adopted debit reference, or it does not belong to the named invoice.'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: '`not_found` — the recurring invoice is not adopted by this application.'
+        '429': { $ref: '#/components/responses/RateLimited' }
 
   # ─────────────────────────────────────────────────────────────────────────────
   # Rewards
@@ -3649,13 +3700,17 @@ paths:
                     which prompts the handset directly with no page at all.
                 momo_provider:
                   type: string
-                  enum: [mtn, vod, atl]
+                  enum: [mtn, vod, atl, auto]
                   description: >
                     Optional. Supply it with `customer_phone` when `channel` is
                     `mobile_money` to skip the payment page and prompt the buyer's
                     handset directly — the response then carries `display_text` instead
-                    of `authorization_url`. `vod` is Telecel, `atl` is AirtelTigo. An
-                    unrecognised value is a `400 invalid_momo_provider`.
+                    of `authorization_url`. `vod` is Telecel, `atl` is AirtelTigo,
+                    `auto` lets the number's prefix choose the network. An
+                    unrecognised value is a `400 invalid_momo_provider`; `auto` with a
+                    number whose prefix names no network is a `400
+                    momo_network_unknown`. When the prefix names a network, it wins
+                    over the sent value.
                 user_id:
                   type: string
                   description: The mgPass user, when you know who this is. Omit for guest checkout.
@@ -3663,6 +3718,7 @@ paths:
                 metadata:
                   type: object
                   additionalProperties: true
+                  description: Arbitrary JSON stored verbatim. An absolute `cancel_action` URL is offered as Cancel payment on the mobile-money pay page.
                 callback_url:
                   type: string
                   description: Where the payer returns after a hosted channel.
@@ -3683,7 +3739,7 @@ paths:
                 ttl_seconds:
                   type: integer
                   default: 3600
-                  description: How long the charge may stay pending before it is swept to `abandoned`. Clamped to 300–86400.
+                  description: How long the charge may stay pending before it is swept to `abandoned`. Must be a whole number of seconds — anything else is a `400 invalid_request`. Clamped to 300–86400.
       responses:
         '201':
           description: The charge was started.
@@ -3699,12 +3755,18 @@ paths:
           description: >
             `invalid_request` when neither `customer_email` nor `customer_phone` is
             given, `invalid_phone` when the number cannot be read as Ghanaian,
-            `invalid_amount`, `invalid_momo_provider`, `unsupported_currency`, or
-            `platform_fee_required` when a split is requested without a flat fee.
+            `invalid_amount`, `invalid_momo_provider`, `momo_network_unknown` when
+            `momo_provider` was `auto` and the number's prefix names no network,
+            `unsupported_currency`, or `platform_fee_required` when a split is
+            requested without a flat fee.
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
           description: '`channel_not_allowed` — that channel is not enabled for this Application.'
+        '409':
+          description: '`momo_prompt_in_flight` — a prompt is already waiting for this payment.'
         '429': { $ref: '#/components/responses/RateLimited' }
+        '500':
+          description: '`fee_config_error` — the mobile money fee is misconfigured.'
         '502':
           description: '`provider_error` — the payment provider refused. The payment is recorded as failed with the reason, and `details.payment_id` identifies it.'
     get:
@@ -5241,7 +5303,7 @@ components:
             event_type: { type: string, const: subscription.created }
             data:
               type: object
-              description: 'Paid or trial checkout: status, amount, currency, payment_id. Sponsored: status, sponsored=true, payment_id=null, no amount or currency.'
+              description: 'Paid or trial checkout: status, amount, currency, payment_id. Sponsored: status, sponsored=true, payment_id=null, no amount or currency. Adopted recurring invoice: status=active, plan amount and currency, payment_id=null.'
               properties:
                 subscription_id: { type: string }
                 user_id: { type: string }
@@ -5978,6 +6040,8 @@ components:
             refund_id: { type: string, description: The automatic refund's ID. }
             status: { type: string, enum: [pending, processing, needs_attention, processed, failed] }
         amount: { type: integer, description: 'What you asked to charge, in minor units.' }
+        fee: { type: [integer, 'null'], description: 'The mobile-money fee the buyer pays on top of the price, in minor units. Null where no fee applies.' }
+        amount_charged: { type: [integer, 'null'], description: 'The debited total (`amount` + `fee`), in minor units. Null where no fee applies.' }
         currency: { type: string, enum: [GHS, USD] }
         channel: { type: [string, 'null'], enum: [card, mobile_money, bank, ussd, bank_transfer, null] }
         provider_reference: { type: [string, 'null'], description: 'The payment provider''s reference, for reconciliation.' }

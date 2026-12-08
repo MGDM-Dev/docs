@@ -85,6 +85,14 @@ allowance and `X-RateLimit-Remaining` is `0`.
   What you asked to charge, in minor units.
 </ResponseField>
 
+<ResponseField name="fee" type="integer | null">
+  The mobile-money fee the buyer pays on top of the price, in minor units. `null` where no fee applies.
+</ResponseField>
+
+<ResponseField name="amount_charged" type="integer | null">
+  The debited total (`amount` + `fee`), in minor units. `null` where no fee applies.
+</ResponseField>
+
 <ResponseField name="currency" type="string">
   One of `GHS`, `USD`.
 </ResponseField>
@@ -134,7 +142,7 @@ allowance and `X-RateLimit-Remaining` is `0`.
 <ResponseField name="failed_at" type="integer | null" />
 
 <ResponseField name="expires_at" type="integer | null">
-  When a still-pending charge is swept to `abandoned`.
+  When a still-pending charge is swept to `abandoned`. On a mobile-money prompt payment, no new prompt fires within two minutes of it.
 </ResponseField>
 
 <ResponseField name="authorization_url" type="string">

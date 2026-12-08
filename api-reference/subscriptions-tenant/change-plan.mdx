@@ -46,6 +46,7 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
 | 400 | `invalid_request` | Missing `new_plan_id`, or `new_plan_id` is the current plan. |
 | 400 | `invalid_state` | Subscription status is not `active` or `trialing`. |
 | 400 | `upgrade_requires_card` | `charge_amount > 0` and no card is on file. A plan change that costs money needs a card on file. |
+| 400 | `adopted_invoice_fixed_terms` | The subscription is billed by an adopted recurring invoice with fixed terms. Cancel it and subscribe again instead. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Subscription not found, or new plan belongs to a different application. |
 
