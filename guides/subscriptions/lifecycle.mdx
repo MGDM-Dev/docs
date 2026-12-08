@@ -58,7 +58,7 @@ Every subscription moves through a fixed state machine. The engine schedules ren
   </Accordion>
 
   <Accordion title="cancelled">
-    User or admin cancelled. Entitlement is revoked at `current_period_end` by default (the user keeps access until the period they already paid for ends). Setting `cancel_at_period_end: false` revokes immediately and pro-rates nothing.
+    User or admin cancelled. Entitlement is revoked at `current_period_end` by default (the user keeps access until the period they already paid for ends). Setting `cancel_at_period_end: false` revokes immediately and pro-rates nothing. When a Direct Debit subscription ends, its wallet approval is cancelled automatically.
   </Accordion>
 
   <Accordion title="expired">
@@ -75,7 +75,7 @@ Every subscription moves through a fixed state machine. The engine schedules ren
 A coordination service owns each subscription's schedule. On creation (or trial conversion), it sets an alarm for `current_period_end`. When the alarm fires, the mgPass renewal service:
 
 1. Looks up the stored payment method for the subscription — a card authorization or a mobile-money wallet.
-2. Charges `current_price` in `current_currency`. A mobile-money renewal prompts the subscriber's handset to approve, and goes out around noon Ghana time; card renewals run overnight.
+2. Charges `current_price` in `current_currency`. A Direct Debit renewal runs overnight and debits the wallet with no prompt; a prompted mobile-money renewal goes out around noon Ghana time; card renewals run overnight.
 3. On success: advances `current_period_start` and `current_period_end` by one interval, writes a `payments` row, sends a `subscription.renewed` webhook, and resets the alarm for the new period end.
 4. On failure: flips status to `past_due`, schedules the first retry, and fires `subscription.payment_failed`.
 
@@ -85,7 +85,7 @@ Renewals run on a queue with at-least-once delivery, so the renewal service is i
 
 ### Tap-when-ready pay links
 
-Mobile-money renewal and payment-failed messages include a link the buyer can tap when their phone is ready. The link opens a page showing the app, plan, amount plus mobile-money fee, network, and masked number; one tap sends the approval prompt to that phone. Links expire within 7 days (earlier if the subscription would cancel for non-payment), stop working once the period is paid, and allow 3 taps per subscription per day. Tapping never moves dunning forward — it only fires another prompt.
+On a subscription that renews by handset prompt, renewal and payment-failed messages include a link the buyer can tap when their phone is ready. The link opens a page showing the app, plan, amount plus mobile-money fee, network, and masked number; one tap sends the approval prompt to that phone. Links expire within 7 days (earlier if the subscription would cancel for non-payment), stop working once the period is paid, and allow 3 taps per subscription per day. Tapping never moves dunning forward — it only fires another prompt.
 
 ### Adopted recurring invoices
 
