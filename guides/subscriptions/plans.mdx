@@ -72,15 +72,11 @@ The `slug` is what shows up everywhere downstream — JWT claims, analytics, aud
 
 The `slug` must be unique within an Application. Two Applications can both have `pro_monthly` without conflict.
 
-## Currencies and the annual + mobile-money gate
+## Currencies
 
 Plans price in `GHS` or `USD` and stay in that currency for their whole lifetime. The currency flows into every payment, invoice, email, SMS, and webhook payload — see [Multi-currency](/guides/subscriptions/currency).
 
-There's one hard-coded combo the engine rejects: `interval: "annual"` + `payment_provider: "hubtel"`. Annual plans require a card today because mobile money recurring is not yet automated. The rejection happens at `/v1/checkout` time with a 400.
-
-<Note>
-  This rule is in effect even though [mobile money repeat payments](/guides/subscriptions/overview) are deferred — when they ship, the gate may relax.
-</Note>
+Plans on any interval, including annual, can be paid by card or mobile money.
 
 ## Trials
 

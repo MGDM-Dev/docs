@@ -74,12 +74,22 @@ Every subscription moves through a fixed state machine. The engine schedules ren
 
 A coordination service owns each subscription's schedule. On creation (or trial conversion), it sets an alarm for `current_period_end`. When the alarm fires, the mgPass renewal service:
 
-1. Looks up the stored card authorization for the user.
-2. Charges `current_price` in `current_currency`.
+1. Looks up the stored payment method for the subscription — a card authorization or a mobile-money wallet.
+2. Charges `current_price` in `current_currency`. A mobile-money renewal prompts the subscriber's handset to approve, and goes out around noon Ghana time; card renewals run overnight.
 3. On success: advances `current_period_start` and `current_period_end` by one interval, writes a `payments` row, sends a `subscription.renewed` webhook, and resets the alarm for the new period end.
 4. On failure: flips status to `past_due`, schedules the first retry, and fires `subscription.payment_failed`.
 
+Monthly and annual periods follow the calendar date. An on-time renewal starts the new period at the old period's end, so a subscriber who pays on the 7th renews on the 7th. Short months clamp to the month's last day, and the original date returns the month after. A late payment starts a fresh full period from the payment instead.
+
 Renewals run on a queue with at-least-once delivery, so the renewal service is idempotent — retrying the same renewal won't double-charge.
+
+### Tap-when-ready pay links
+
+Mobile-money renewal and payment-failed messages include a link the buyer can tap when their phone is ready. The link opens a page showing the app, plan, amount plus mobile-money fee, network, and masked number; one tap sends the approval prompt to that phone. Links expire within 7 days (earlier if the subscription would cancel for non-payment), stop working once the period is paid, and allow 3 taps per subscription per day. Tapping never moves dunning forward — it only fires another prompt.
+
+### Adopted recurring invoices
+
+A subscription can be billed by a recurring invoice that already exists outside mgPass. Adopting one onto a subscription sends [`subscription.created`](/guides/subscriptions/webhooks) with `status: "active"`, the plan amount and currency, and `payment_id: null`. Adopted subscriptions have fixed terms: resume, plan change, and reactivation answer 400 `adopted_invoice_fixed_terms`, and cancel answers 503 `adopted_invoice_cancel_pending` when the invoice could not be cancelled — the subscription is left unchanged, so retrying the cancel is safe. If the provider's debit callbacks still arrive at your own endpoint, forward each raw callback to `POST /v1/hubtel/recurring-callbacks` so the invoice's debits keep settling the subscription.
 
 ## Retry schedule
 

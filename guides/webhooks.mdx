@@ -179,7 +179,7 @@ mgPass sends exactly these events. Nothing else arrives as a webhook.
 
 | Event | Fires when | Payload |
 |-------|------------|---------|
-| `subscription.created` | A checkout completes, or a sponsored grant creates a row | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.created` | A checkout completes, a sponsored grant creates a row, or a recurring invoice is adopted onto a subscription | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.activated` | The first paid charge settles after a trial, or a payment reactivates a `past_due` / `unpaid` subscription | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.renewed` | A renewal charge of an active subscription settles | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.payment_failed` | A charge fails and retries remain | [Subscription webhooks](/guides/subscriptions/webhooks) |
@@ -247,7 +247,7 @@ or shorten this window.
 | `currency` | Currency of the refund amount. |
 | `status` | `pending`, `processing`, `needs_attention`, `processed` or `failed`. |
 | `failure_reason` | Failure reason, or `null`. |
-| `automatic` | `true` when the refund uses the reserved `mgp-auto-cancel:` idempotency-key prefix. |
+| `automatic` | `true` when the refund uses the reserved `mgp-auto-cancel:` idempotency-key prefix. Automatic refunds on mobile-money prompt payments use the reserved `auto-late-success:` prefix instead and report `false`. |
 
 For example, a processed automatic refund has this `data`:
 

@@ -206,7 +206,8 @@
               "api-reference/subscriptions-tenant/list-promo-codes",
               "api-reference/subscriptions-tenant/create-promo-code",
               "api-reference/subscriptions-tenant/apply-promo",
-              "api-reference/subscriptions-tenant/emit-notification"
+              "api-reference/subscriptions-tenant/emit-notification",
+              "api-reference/subscriptions-tenant/forward-recurring-callback"
             ]
           },
           {

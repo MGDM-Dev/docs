@@ -102,7 +102,7 @@ See [One-off payments](/guides/one-off-payments).
 
 Plans, hosted and embedded checkout, card billing in GHS and USD, promo codes, trials, family / multi-seat plans, sponsored subs, upgrade proration, and renewals driven by per-subscription coordination services. JWT entitlements are signed on demand. Every state transition emits a webhook: `subscription.created`, `.activated`, `.renewed`, `.payment_failed`, `.unpaid`, `.cancelled`, `.expired`, `.plan_changed`. The embed widget (`https://auth.mgpass.net/sdk/checkout.js`) ships with an SRI hash and origin-checks against `allowed_widget_origins` on the Subscriptions capability.
 
-Annual plans are card-only. Mobile money cannot be used for them — document that gap with users on mobile-money-only flows.
+Annual plans can be paid by card or mobile money. Mobile-money renewals prompt the subscriber's handset each cycle.
 
 ### Rewards
 

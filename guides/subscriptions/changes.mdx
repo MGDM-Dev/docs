@@ -87,7 +87,7 @@ Then:
 net_charge_minor = max(0, new_plan.price - credit_minor)
 ```
 
-A few worked examples on a 30-day monthly plan priced at 50.00 GHS (`5000`) upgrading to 80.00 GHS (`8000`):
+A few worked examples on a monthly plan priced at 50.00 GHS (`5000`) upgrading to 80.00 GHS (`8000`), in a 30-day month:
 
 | Days into period | Credit | New charge | Net charge |
 |---|---|---|---|
@@ -97,7 +97,7 @@ A few worked examples on a 30-day monthly plan priced at 50.00 GHS (`5000`) upgr
 
 ## Period reset on upgrade
 
-Upgrades reset `current_period_start` to "now" and set `current_period_end` to `now + new_plan.interval`. The user's renewal cadence moves with them. This is intentional — billing on a per-plan basis is simpler than carrying forward a partial period at a new price.
+Upgrades reset `current_period_start` to "now" and start a fresh calendar period on the new plan: `current_period_end` becomes one calendar interval after now, so a monthly upgrade on the 7th renews on the 7th. The user's renewal cadence moves with them. This is intentional — billing on a per-plan basis is simpler than carrying forward a partial period at a new price.
 
 The scheduled renewal timer is rewritten to the new period end as part of the change.
 

@@ -1,0 +1,67 @@
+---
+title: "Forward recurring callback"
+description: "Forward a raw recurring-invoice debit callback for an adopted invoice."
+api: "POST /v1/hubtel/recurring-callbacks"
+---
+
+Forwards the raw debit callback for an [adopted recurring invoice](/guides/subscriptions/lifecycle#adopted-recurring-invoices), so the invoice's debits keep settling the subscription. Use it when the debit callbacks still arrive at your own endpoint: send each callback body unchanged.
+
+Requires the `X-API-Key` header with a Subscriptions capability key.
+
+#### Rate limit
+
+Up to **120 requests per minute** per application id. Exceeding returns **429 `rate_limit_exceeded`** with a `Retry-After` header. See [API conventions → Per-tenant rate limits](/guides/api-conventions#per-tenant-rate-limits).
+
+## Body
+
+<ParamField body="ResponseCode" type="string" required>
+  The callback result code, as received.
+</ParamField>
+
+<ParamField body="Data" type="object" required>
+  The callback data object, as received. It names the debit's `ClientReference` and `RecurringInvoiceId`.
+</ParamField>
+
+## Response
+
+`200 OK`. The endpoint answers at once; settlement runs after the response through a server status check, with a sweep as the backstop. A debit at or below the adoption cutover answers `{received: true, status: "already_owned"}` and is not checked.
+
+<ResponseField name="received" type="boolean">Always `true`.</ResponseField>
+<ResponseField name="status" type="string">`"already_owned"` when the debit is at or below the adoption cutover. Absent otherwise.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | The body is not a recurring callback (`ResponseCode` + `Data`), the `ClientReference` is not an adopted debit reference, or it does not belong to the named invoice. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | The recurring invoice is not adopted by this application. |
+| 429 | `rate_limit_exceeded` | More than 120 requests in the current minute. Retry after the `Retry-After` window. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/hubtel/recurring-callbacks" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "ResponseCode": "0000",
+    "Data": {
+      "ClientReference": "<adopted-debit-reference>",
+      "RecurringInvoiceId": "<32-hex-invoice-id>"
+    }
+  }'
+```
+
+```typescript TypeScript
+await fetch("https://auth.mgpass.net/v1/hubtel/recurring-callbacks", {
+  method: "POST",
+  headers: {
+    "X-API-Key": subsApiKey,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify(callbackBody),
+});
+```
+
+</CodeGroup>

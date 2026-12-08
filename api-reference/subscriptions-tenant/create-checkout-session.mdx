@@ -48,7 +48,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 </ParamField>
 
 <ParamField body="payment_provider" type="string">
-  Force `paystack` or `hubtel`. Annual plans + `hubtel` are rejected (see Errors).
+  Force `paystack` or `hubtel`. Annual plans accept both.
 </ParamField>
 
 <ParamField body="mode" type="string" default="hosted">
@@ -56,7 +56,7 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 </ParamField>
 
 <ParamField body="allowed_methods" type="array">
-  Payment methods the checkout offers: a non-empty array with no duplicates, drawn from `"card"` and `"mobile_money"`. Absent means both. The hosted and embedded checkout show only the allowed methods — for example use `["card"]` for an annual plan that must be paid by card. Stored on the session and returned by [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session).
+  Payment methods the checkout offers: a non-empty array with no duplicates, drawn from `"card"` and `"mobile_money"`. Absent means both. The hosted and embedded checkout show only the allowed methods — for example use `["card"]` to offer card only. Stored on the session and returned by [Get checkout session](/api-reference/subscriptions-tenant/get-checkout-session).
 </ParamField>
 
 <ParamField body="metadata" type="object">
@@ -89,7 +89,6 @@ Up to **60 requests per minute** per application id. Exceeding returns **429 `ra
 | Status | Code | When |
 |--------|------|------|
 | 400 | `invalid_request` | Missing `plan_id` or `success_url`, `mode` is not `hosted`/`embedded`, or `allowed_methods` is not a non-empty array with no duplicates drawn from `["card", "mobile_money"]`. No session is created. |
-| 400 | `annual_requires_card` | `interval=annual` + `payment_provider=hubtel`. Annual plans are card-only until mobile money recurring billing ships. |
 | 400 | `payment_method_requires_checkout` | A `metadata` key begins `momo_`. `details.field` names it. |
 | 400 | `reserved_metadata_key` | `metadata` contains `pending_verify_reference` or `allowed_methods`. `details.field` names it. |
 | 400 | `invalid_promo_code` | `promo_code_id` is unknown, belongs to another application, does not allow this plan, is inactive, expired or used up, or the plan has a free trial. The `message` says which. No session is created. |
@@ -147,5 +146,5 @@ mgpass.checkout.open(embed_session_id);
 </CodeGroup>
 
 <Note>
-**Mobile money repeat payments are deferred.** Card billing is fully supported. Mobile money is reserved for the next iteration — `interval=annual` + `payment_provider=hubtel` is rejected at the gate.
+Annual plans can be paid by card or mobile money. A mobile-money checkout collects the subscriber's wallet, and each renewal prompts their handset to approve.
 </Note>

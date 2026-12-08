@@ -39,6 +39,7 @@ Up to **30 requests per minute** per application id. Exceeding returns **429 `ra
 |--------|------|------|
 | 400 | `invalid_state` | No cancellation is pending, the status is not `active` or `trialing`, or the current period has ended. |
 | 400 | `invalid_state` | The subscription is managed by the payment provider and cannot be resumed. The subscriber can subscribe again when it ends. |
+| 400 | `adopted_invoice_fixed_terms` | The subscription is billed by an adopted recurring invoice with fixed terms. Cancel it and subscribe again instead. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
 | 429 | `rate_limit_exceeded` | More than 30 requests in the current minute. Retry after the `Retry-After` window. |

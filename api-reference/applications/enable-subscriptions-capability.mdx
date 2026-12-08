@@ -106,5 +106,5 @@ const { api_key } = await res.json();
 </CodeGroup>
 
 <Note>
-**Mobile-money note**: card billing is fully supported, but mobile money repeat payments are deferred to a future release. Plans on `interval=annual` must use a card payment method — `POST /v1/checkout` rejects `interval=annual` + `payment_provider=hubtel`.
+**Mobile-money note**: card billing is fully supported, and mobile-money subscriptions renew through an approval prompt on the subscriber's handset each cycle. Plans on any interval, including `interval=annual`, can be paid by card or mobile money.
 </Note>

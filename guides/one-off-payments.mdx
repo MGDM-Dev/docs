@@ -12,7 +12,10 @@ after discounts, a wallet top-up.
 Nothing about the amount is derived on our side. You compute it, you send it, we charge
 it. That matters when your own server has already applied a promo code and a
 [points discount](/guides/order-redemption) — recomputing it anywhere downstream would
-be the seam where your total and ours drift apart.
+be the seam where your total and ours drift apart. The one exception is the
+mobile-money prompt rail, where the buyer pays a mobile-money fee on top of your
+price: `amount` stays the price you sent, `fee` is the fee rounded up to the minor
+unit, and `amount_charged` is the debited total.
 
 <Note>
   Money is in **minor units** — pesewas for GHS, cents for USD. `46000` is GH¢ 460.00.
@@ -54,6 +57,8 @@ curl -X POST "https://auth.mgpass.net/v1/payments" \
   "notified_at": null,
   "notified_via": null,
   "amount": 46000, // GHS 460.00 in pesewas
+  "fee": null,
+  "amount_charged": null,
   "currency": "GHS",
   "channel": "mobile_money",
   "display_text": "Approve the prompt on your phone to complete payment.",
@@ -61,17 +66,50 @@ curl -X POST "https://auth.mgpass.net/v1/payments" \
 }
 ```
 
-`momo_provider` is `mtn`, `vod` (Telecel) or `atl` (AirtelTigo). It is
-optional: send `channel: "mobile_money"` without the wallet details and you get a
-payment page restricted to mobile money instead, where the buyer enters their own
-number and network.
+`momo_provider` is `mtn`, `vod` (Telecel), `atl` (AirtelTigo), or `auto`,
+which lets the number's prefix choose the network. It is optional: send
+`channel: "mobile_money"` without the wallet details and you get a payment page
+restricted to mobile money instead, where the buyer enters their own wallet details. When
+the number's prefix names a network, that network is used even if a different one
+was sent.
 
-Show `display_text` to the buyer verbatim. It comes from the payment provider and
-describes the prompt they are about to see on their handset — your own wording will
-eventually disagree with what actually appears.
+Show `display_text` to the buyer verbatim. It describes the prompt they are about
+to see on their handset — your own wording will eventually disagree with what
+actually appears. On a mobile-money prompt payment it names the charged total and
+the fee.
 
 The charge is `pending` until the buyer approves. Do not fulfil on this response;
-[confirm the payment](#confirming-a-payment) first.
+[confirm the payment](#confirming-a-payment) first. Approval usually confirms
+within seconds: the status is re-read every few seconds for the first three
+minutes, even with the pay page closed.
+
+mgPass turns the mobile-money prompt rail on for each Application; until it is on
+for yours, mobile-money payments work as described above and `fee` and
+`amount_charged` stay `null`. Payments with a split never use it.
+
+A payment whose `fee` and `amount_charged` are non-null is on the mobile-money
+prompt rail, and its `authorization_url` is on `pay.mgpass.net`. At most 3 prompts
+fire per payment, and at most 5 per number per hour. A failed prompt keeps the
+payment `pending` — with no webhook — while the buyer can still retry on the pay
+page; the payment fails only when no tries remain. Then `failure_reason` says what
+happened: the prompt was rejected before it reached the phone, the charge was
+reversed, the prompt failed, or the prompt went unanswered for 24 hours.
+
+### The mobile-money pay page
+
+The pay page carries your Application's name, logo, and colour, shows the price,
+fee, and total, and detects the buyer's network as they type. Tapping Send prompt
+fires the approval to their handset; the page walks them to it, shows approval and
+payment as they confirm, and offers help finding a missing prompt. If you set
+`callback_url`, the paid screen returns the buyer there after 5 seconds with
+`trxref` and `reference` set, as on the other rails.
+
+Put an absolute `cancel_action` URL in the payment's `metadata` and the page offers
+it as Cancel payment — never while a prompt is live, except once the buyer has gone
+2 minutes without answering, when the page also warns them not to approve a
+late-arriving prompt. Inside the last 30 minutes the page counts down the time left
+to pay from server time, and no new prompt fires within 2 minutes of the payment's
+deadline.
 
 ## Cards and other channels
 
@@ -103,7 +141,9 @@ a late success, cancellation or refund. It shows:
 - Your Application's name, the charged amount and currency, and the payment reference.
 - A status of **Pending**, **Not paid**, **Paid**, **Partly refunded** or **Refunded**. Only completed refunds count towards the refunded amount. A cancelled, unpaid payment shows **Not paid**.
 - A timeline of payment, refund-start and refund-completion amounts and times, where available.
-- The buyer's email with only its first character and domain visible. Guest placeholder addresses are omitted.
+- The buyer's email with only its first character and domain visible, once a receipt email has been sent. Guest placeholder addresses are omitted.
+- Who was paid, what for, and — where a fee applies — the price, fee, and total rows.
+- The paying wallet's number, masked, and whether an SMS receipt went to it, on a paid mobile-money payment.
 - Your valid `support_email`, when available, so the buyer can ask for help.
 
 The link uses an unguessable, random 128-bit token and has no expiry. Anyone holding
@@ -159,8 +199,8 @@ from `receipts@mgpass.net`. The display name is sanitised and shortened if neces
 |---|---|
 | `receipt` | An uncancelled payment succeeds without previously being `failed` or `abandoned`, or you successfully accept a late success after cancellation. |
 | `late_success` | An uncancelled payment moves from `failed` or `abandoned` to `succeeded`. It replaces the ordinary receipt for that transition. |
-| `cancel_refund` | An automatic refund for an unaccepted, cancelled payment is created. Claiming the refund alone does not queue an email; if creation cannot complete, no email is queued until creation succeeds. |
-| `refund_started` | An Application-initiated refund is created with status `pending`. Automatic refunds use `cancel_refund` instead. |
+| `cancel_refund` | An automatic refund for an unaccepted, cancelled payment is created. Claiming the refund alone does not queue an email; if creation cannot complete, no email is queued until creation succeeds. Mobile-money prompt payments queue nothing at creation — their automatic refunds are tracked by hand. |
+| `refund_started` | An Application-initiated refund is created with status `pending`. Automatic refunds use `cancel_refund` instead. A refund created with status `needs_attention` queues nothing until it reaches `processed`. |
 | `refund_completed` | A refund reaches `processed`, including an automatic refund. |
 
 The `late_success` email can flag a possible duplicate: another successful or refunded
@@ -188,6 +228,13 @@ To inspect a kind with sample data without sending anything, use
 [preview buyer email](/api-reference/applications/preview-buyer-email).
 Neither sending an email nor opening its receipt link notifies your Application for
 the [acceptance window](#acceptance-window).
+
+## SMS receipts
+
+Every paid mobile-money prompt payment also sends one SMS receipt to the number
+that paid, with the charged total and a receipt link. It is sent once; a send
+failure never affects the payment. In sandbox it lands in the sandbox inbox, never
+on a real phone.
 
 ## Guests without an email
 
@@ -220,7 +267,8 @@ one is derived from it:
 </Warning>
 
 Any Ghanaian spelling works and is canonicalised before it is stored or used, so
-`024 123 4567`, `+233241234567` and `0241234567` are one customer rather than three. That
+`024 123 4567`, `+233241234567`, `0241234567`, `00233241234567` and `+233 (0) 24 123 4567`
+are one customer rather than several. That
 matters more than it looks: without it the same person becomes several customers at the
 provider, their saved cards stop following them, and per-customer reporting quietly
 splits — none of which surfaces as an error.
@@ -471,6 +519,7 @@ Use the payment status together with its cancellation and acceptance timestamps:
 `abandoned` is a real outcome, not a stuck row. A charge left pending forever would show
 up in reconciliation as an unresolved sale, so uncompleted charges are swept once their
 window passes. Set `ttl_seconds` to change that window (300 to 86400, default 3600).
+It must be a whole number of seconds.
 
 <Warning>
   Do not treat a long-lived `pending` as dead. If you void a discount, release stock or
@@ -573,7 +622,9 @@ window. Only the Application notifications above affect it.
 If you cannot fulfil, leave the payment unaccepted. After `accept_by`, mgPass schedules
 an automatic refund on its next eligible sweep. The sweep runs every 15 minutes when
 refunds are enabled and handles at most 25 payments per run, including recovery and
-retries, so work can carry over to a later sweep. The initial refund uses the remaining balance:
+retries, so work can carry over to a later sweep. On a mobile-money prompt payment the
+scheduled outcome is a `needs_attention` refund for staff to send by hand, not a
+provider refund. The initial refund uses the remaining balance:
 the payment amount minus refunds that have not failed. It creates no refund when
 nothing remains. While refunds are disabled, due payments wait until refunds resume.
 
@@ -583,8 +634,16 @@ failed refund and is not automatically submitted again. `auto_refund` shows
 `{ refund_id, status }` once a record exists; otherwise it is `null`. Track changes
 through [payment.refund_updated](/guides/webhooks#payment-events).
 
-The idempotency-key prefix `mgp-auto-cancel:` is reserved for automatic refunds.
-An Application-supplied refund key with this prefix is rejected with `400 invalid_request`.
+The idempotency-key prefixes `mgp-auto-cancel:` and `auto-late-success:` are reserved
+for automatic refunds. An Application-supplied refund key with either prefix is
+rejected with `400 invalid_request`.
+
+Refunds on mobile-money prompt payments are sent by hand and tracked: the refund is
+created with status `needs_attention` and a `failure_reason` saying it is refunded
+by hand, your Application gets `payment.refund_updated`, and the row moves to
+`processed` once staff have sent the money. Retrying one stays refused with `409
+refund_manual_required` — there is no automatic path to retry. In sandbox the row
+settles itself after a minute so you can see both states.
 
 Recommended handling:
 
@@ -668,7 +727,7 @@ organiser, a vendor, a merchant — splitting at the provider means the money ow
 is never held by anyone else on the way. Their share transfers to them directly, on the
 normal payout schedule, and does not sit in the platform balance first.
 
-Splits work on mobile money as well as cards.
+Splits work on mobile money as well as cards. A payment with a split never runs on the mobile-money prompt rail — splits stay on the card rail, where the payee's share can settle directly to them.
 
 <Warning>
   **A payee can be settled to an MTN or Telecel wallet, but not AirtelTigo.** A buyer can
@@ -699,10 +758,11 @@ worth defaulting to, rather than leaving them to discover a threshold they never
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_request` | `reference` missing, neither `customer_email` nor `customer_phone` given, or an Application-supplied refund key uses the reserved `mgp-auto-cancel:` prefix. |
+| 400 | `invalid_request` | `reference` missing, neither `customer_email` nor `customer_phone` given, `ttl_seconds` is not a whole number, or an Application-supplied refund key uses a reserved prefix (`mgp-auto-cancel:`, `auto-late-success:`). |
 | 400 | `invalid_phone` | `customer_phone` could not be read as a Ghanaian number. |
 | 400 | `invalid_amount` | Not a positive integer in minor units, or above the per-charge ceiling. |
-| 400 | `invalid_momo_provider` | Not `mtn`, `vod` or `atl`. |
+| 400 | `invalid_momo_provider` | Not `mtn`, `vod`, `atl` or `auto`. |
+| 400 | `momo_network_unknown` | `momo_provider` was `auto` but the number's prefix names no known network. |
 | 400 | `unsupported_currency` | Not `GHS` or `USD`. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
 | 403 | `channel_not_allowed` | That channel is not enabled for your Application. |
@@ -710,10 +770,14 @@ worth defaulting to, rather than leaving them to discover a threshold they never
 | 409 | `already_paid` | Cancel found a succeeded payment. Fulfil; keep the order's reservations. |
 | 409 | `already_refunded` | Cancel found an already refunded payment. |
 | 409 | `accept_window_closed` | The acceptance deadline passed. |
+| 409 | `momo_prompt_in_flight` | A prompt is already waiting for this payment. |
+| 409 | `refund_manual_required` | A by-hand refund cannot be retried through the provider. |
 | 409 | `refund_started` | A refund record exists, even if it failed, or an automatic refund has been claimed. Includes `refund_id` when a record exists. |
 | 409 | `not_acceptable` | The payment does not meet the acceptance conditions. |
 | 422 | `not_cancellable` | This payment cannot be cancelled. |
 | 429 | `rate_limit_exceeded` | A charge or read limit was reached, or cancellation exceeded 10 attempts per payment per minute or could not claim an attempt. Cancel responses include `Retry-After: 60`. |
+| 429 | `momo_prompt_limit` | Too many prompts for this payment or number. Try again later. |
+| 500 | `fee_config_error` | The mobile money fee is misconfigured. |
 | 502 | `provider_error` | The provider refused. The payment is recorded as failed and `details.payment_id` identifies it. |
 
 Errors use the envelope described in [API conventions](/guides/api-conventions), with
