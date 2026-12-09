@@ -50,7 +50,7 @@ Some operators dedupe on `(event_id, event_type)` for extra safety. Either is fi
 
 ### `subscription.created`
 
-Fires when a hosted or embedded checkout completes, when an admin grants a [sponsored subscription](/guides/subscriptions/sponsored), when a tenant's bulk sponsored grant creates a row (one event per created row), or when an existing recurring invoice is adopted onto a subscription.
+Fires when a hosted or embedded checkout completes, when an admin grants a [sponsored subscription](/guides/subscriptions/sponsored), when an Application's bulk sponsored grant creates a row (one event per created row), or when an existing recurring invoice is adopted onto a subscription.
 
 Paid checkout — `status` is `active`:
 
@@ -142,14 +142,17 @@ Fires when the first paid charge after a trial settles (the subscription stays `
     "status":          "active",
     "amount":          5000,        // GHS 50.00 in pesewas
     "currency":        "GHS",
-    "payment_id":      "pay_01HXR3M4K2"
+    "payment_id":      "pay_01HXR3M4K2",
+    "charge":          { /* the full charge object — see below */ }
   }
 }
 ```
 
+`data.charge` is the charge object the event is about — the same shape [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges) serves, built by the same code, so the two cannot disagree. It is `null`, never absent, when the event has no payment row.
+
 ### `subscription.renewed`
 
-Fires when a renewal charge of an already-active subscription settles. Same keys as `subscription.activated`.
+Fires when a renewal charge of an already-active subscription settles. Same keys as `subscription.activated`, including `data.charge`.
 
 ```json
 {
@@ -162,7 +165,8 @@ Fires when a renewal charge of an already-active subscription settles. Same keys
     "status":          "active",
     "amount":          5000,        // GHS 50.00 in pesewas
     "currency":        "GHS",
-    "payment_id":      "pay_01HXR9P4M"
+    "payment_id":      "pay_01HXR9P4M",
+    "charge":          { /* the full charge object */ }
   }
 }
 ```
@@ -182,14 +186,17 @@ Fires when a charge fails and retries remain. The subscription status is `past_d
     "retry_count":     2,
     "failure_reason":  "insufficient_funds",
     "amount":          5000,        // GHS 50.00 in pesewas
-    "currency":        "GHS"
+    "currency":        "GHS",
+    "charge":          { /* the full charge object */ }
   }
 }
 ```
 
+Like `subscription.activated`, `data` also carries `charge`: the failed charge row, or `null` when the event has no payment row.
+
 ### `subscription.unpaid`
 
-Fires once when retries are exhausted. The subscription status is `unpaid`. Same keys as `subscription.payment_failed`.
+Fires once when retries are exhausted. The subscription status is `unpaid`. Same keys as `subscription.payment_failed`, including `data.charge`.
 
 ```json
 {
@@ -202,7 +209,8 @@ Fires once when retries are exhausted. The subscription status is `unpaid`. Same
     "retry_count":     4,
     "failure_reason":  "insufficient_funds",
     "amount":          5000,        // GHS 50.00 in pesewas
-    "currency":        "GHS"
+    "currency":        "GHS",
+    "charge":          { /* the full charge object */ }
   }
 }
 ```
@@ -244,7 +252,7 @@ Fires when a scheduled cancellation is taken back — through [`POST /v1/subscri
 }
 ```
 
-`resumed_by` is `application:<application_id>` when the tenant resumed it, or `user:<user_id>` when the subscriber did it in the account portal.
+`resumed_by` is `application:<application_id>` when the Application resumed it, or `user:<user_id>` when the subscriber did it in the account portal.
 
 ### `subscription.expired`
 
@@ -314,6 +322,103 @@ The engine doesn't classify moves as "up" or "down" — that's a product judgmen
 
 This also keeps the event count low — operators have one handler for any plan move, not three.
 
+### `subscription.refund_updated`
+
+Fires when a subscription charge refund is created or changes status. Both `refund` and `charge` are the [charges-list row shape](/api-reference/subscriptions-tenant/list-subscription-charges).
+
+```json
+{
+  "event_type": "subscription.refund_updated",
+  "data": {
+    "user_id":         "usr_abc123",
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "payment_id":      "pay_01HXR9P4M7Q",
+    "refund": {
+      "payment_id":           "pay_01HXR9Q8Z1",
+      "type":                 "refund",
+      "status":               "succeeded",
+      "amount":               -5000,        // GHS 50.00 in pesewas
+      "currency":             "GHS",
+      "refund_of_payment_id": "pay_01HXR9P4M7Q"
+      // …full charge object — see List subscription charges
+    },
+    "charge": {
+      "payment_id":      "pay_01HXR9P4M7Q",
+      "status":          "succeeded",
+      "amount":          5000,        // GHS 50.00 in pesewas
+      "currency":        "GHS",
+      "refunded_amount": 5000,        // GHS 50.00 in pesewas
+      "refunded_at":     1798848000
+      // …full charge object — see List subscription charges
+    }
+  }
+}
+```
+
+`payment_id` is the refunded charge, or `null` when the refund was recorded without a charge to point at. When a refund request also passes `cancel: true`, this event fires before `subscription.cancelled`.
+
+### `subscription.extended`
+
+Fires when a subscription's period is extended by days with no charge, through [`POST /v1/subscriptions/{id}/extend`](/api-reference/subscriptions-tenant/extend-subscription).
+
+```json
+{
+  "event_type": "subscription.extended",
+  "data": {
+    "user_id":              "usr_abc123",
+    "subscription_id":      "sub_01HXR7Q2ZK",
+    "subscription": {
+      "id":                   "sub_01HXR7Q2ZK",
+      "status":               "active",
+      "current_period_start": 1798761600,
+      "current_period_end":   1801612800
+      // …full subscription row — see List subscriptions
+    },
+    "days":                 3,
+    "previous_period_end":  1801353600,
+    "current_period_end":   1801612800,
+    "reason":               "Goodwill after the outage on 4 December",
+    "actor":                null
+  }
+}
+```
+
+`reason` and `actor` are what the caller sent, or `null`.
+
+### `subscription.dispute_updated`
+
+Fires when a card dispute is opened or changes on a subscription charge — once per change to the dispute's status, due date or resolution. `dispute` is the [dispute object](/api-reference/subscriptions-tenant/list-disputes); `charge` is the disputed charge row.
+
+```json
+{
+  "event_type": "subscription.dispute_updated",
+  "data": {
+    "user_id":         "usr_abc123",
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "payment_id":      "pay_01HXR9P4M7Q",
+    "dispute": {
+      "dispute_id": "dsp_01HXR9P4M7Q",
+      "kind":       "subscription_charge",
+      "status":     "awaiting-merchant-feedback",
+      "resolution": null,
+      "amount":     5000,        // GHS 50.00 in pesewas
+      "currency":   "GHS",
+      "due_at":     1799270400
+      // …full dispute object — see List disputes
+    },
+    "charge": {
+      "payment_id": "pay_01HXR9P4M7Q",
+      "status":     "succeeded",
+      "amount":     5000,        // GHS 50.00 in pesewas
+      "currency":   "GHS"
+      // …full charge object — see List subscription charges
+    }
+  }
+}
+```
+
+An Application that missed this event replays from [`GET /v1/disputes`](/api-reference/subscriptions-tenant/list-disputes).
+
 ## Event-by-trigger summary
 
 | Trigger | Events fired |
@@ -331,6 +436,9 @@ This also keeps the event count low — operators have one handler for any plan 
 | Grace period expires while unpaid | `subscription.cancelled` |
 | Cancelled sub reaches period end | `subscription.expired` |
 | Plan change committed | `subscription.plan_changed` |
+| Charge refund recorded, completed, or changed status | `subscription.refund_updated` |
+| Subscription extended by days | `subscription.extended` |
+| Card dispute opened or changed on a subscription charge | `subscription.dispute_updated` |
 | Sponsored grant (admin or bulk) | `subscription.created` (sponsored, no amount) |
 | Recurring invoice adopted onto a subscription | `subscription.created` (status=active, plan amount and currency, `payment_id: null`) |
 | Sponsored sub reaches period end | `subscription.expired` |

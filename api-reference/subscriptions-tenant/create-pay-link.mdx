@@ -1,0 +1,92 @@
+---
+title: "Send pay link"
+description: "Text a past-due subscriber their tap-when-ready pay link right now."
+api: "POST /v1/subscriptions/{id}/pay-link"
+---
+
+Issues a tap-when-ready pay link for the subscription and, unless `send_sms` is `false`, texts it to the mobile-money number on file. It is the same link the noon and failed-renewal texts carry: it opens a page showing the app, plan and amount, and one tap sends the approval prompt to that phone.
+
+The link is returned either way, so you can show it in-app or on another channel when no text goes out. `to` is the number texted, masked to its last 3 digits — `null` when nothing was texted.
+
+Only a due subscriber on the prompted mobile-money path can take a pay link: `past_due`, or `active` with a payment already due. Subscriptions on Direct Debit, billed by a recurring invoice, paying by card, or with nothing due are refused, as are cancelling, sponsored and trialing rows.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per application. Each subscription can be texted at most once per 24 hours; over that, the answer is `429` and still carries a fresh link you can show instead.
+
+## Headers
+
+<ParamField header="Idempotency-Key" type="string" required>
+  Required. A blind retry after a timeout would otherwise revoke the link the first attempt texted and burn the 24-hour text slot. The key is scoped per subscription.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Body
+
+<ParamField body="send_sms" type="boolean" default="true">
+  When `false`, issues the link without texting it — and without claiming the 24-hour text slot. Must be a JSON boolean when present.
+</ParamField>
+
+<ParamField body="actor" type="string">
+  Your staff label for who sent it. At most 120 characters.
+</ParamField>
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="url" type="string">The pay link.</ResponseField>
+
+<ResponseField name="expires_at" type="number">Unix seconds. When the link stops working.</ResponseField>
+
+<ResponseField name="sent" type="boolean">Whether a text went out.</ResponseField>
+
+<ResponseField name="to" type="string | null">The number texted, masked to its last 3 digits. `null` when nothing was texted.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `send_sms` is present and not a JSON boolean, or `actor` is not a string or is over 120 characters. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
+| 409 | `idempotency_key_conflict` | The `Idempotency-Key` was already used for a different pay-link request. |
+| 409 | `pay_link_not_available` | The subscription cannot take a pay link. The answer carries `reason`: `direct_debit` (it debits silently), `adopted_invoice` (its debits run on the invoice schedule), `card` (card payments have no pay link, the subscription is billed by the provider directly, or no mobile-money number is on file), or `not_due` (no payment is due right now). |
+| 429 | `pay_link_sms_limited` | A pay link was already texted for this subscription in the last 24 hours. The answer still carries a fresh `url`, `expires_at`, `sent: false`, `to: null`, `retry_after` and `resets_at` — show the link in-app instead. The previously texted link is revoked by the re-issue. The response carries a `Retry-After` header. |
+| 502 | `pay_link_sms_failed` | The link was issued but the text could not be sent. The answer carries the `url`, `expires_at`, `sent: false` and `to`. The text slot was refunded, so retrying texts. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/pay-link" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Idempotency-Key: paylink-sub-01HXR7Q2ZK" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```typescript TypeScript
+await fetch("https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/pay-link", {
+  method: "POST",
+  headers: {
+    "X-API-Key": subsApiKey,
+    "Idempotency-Key": "paylink-sub-01HXR7Q2ZK",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({}),
+});
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "url": "https://mgpass.net/m/8f34a2d0b16c49e5907a6c83d251ef04",
+  "expires_at": 1798848000,
+  "sent": true,
+  "to": "***123"
+}
+```

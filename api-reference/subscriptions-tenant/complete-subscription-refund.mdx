@@ -1,0 +1,114 @@
+---
+title: "Complete subscription refund"
+description: "Record that you sent a by-hand refund from your own merchant account."
+api: "POST /v1/subscriptions/{id}/refunds/{payment_id}/complete"
+---
+
+Closes a refund your [Application](/guides/applications) settles itself. A debit billed by an adopted recurring invoice was collected into your own merchant account, so its refund can only be sent from that balance — by you, not mgPass. Send the money, then call this endpoint with the transaction id it moved under. The refund row flips to `succeeded`, the charge gains `refunded_at`, and a [`subscription.refund_updated`](/guides/subscriptions/webhooks) webhook fires.
+
+Only refunds settled from your own merchant account can be completed here. A refund mgPass sends by hand, or one on an automatic rail, answers `403`. When the row is already completed, the answer is `200` with the current row — no second event — whatever key it arrives under. Read `completed_by` to see whether the stored transaction id is your own (`tenant`) or was recorded without this call (`staff`).
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per application.
+
+## Headers
+
+<ParamField header="Idempotency-Key" type="string" required>
+  Required. The key is scoped per subscription: the same key on two different subscriptions completes two refunds.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+<ParamField path="payment_id" type="string" required>
+  The refund row's id, from [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges) or the [`subscription.refund_updated`](/guides/subscriptions/webhooks) event.
+</ParamField>
+
+## Body
+
+<ParamField body="provider_reference" type="string" required>
+  The transaction id the money moved under. At most 120 characters.
+</ParamField>
+
+<ParamField body="sent_at" type="number">
+  Unix seconds when the money moved. Must not be in the future, and must not be before the refund was created.
+</ParamField>
+
+<ParamField body="actor" type="string">
+  Your staff label for who sent it. At most 120 characters.
+</ParamField>
+
+## Response
+
+`200 OK`, with the current rows freshly read. Both objects below carry the full [charges-list shape](/api-reference/subscriptions-tenant/list-subscription-charges) — every key, `null` when unknown. Abbreviated here to the keys that moved.
+
+<ResponseField name="refund" type="object">
+  The completed refund row. Its `status` is `succeeded`, `completed_by` is `tenant`, and `completed_reference` is the transaction id you sent.
+</ResponseField>
+
+<ResponseField name="charge" type="object">
+  The refunded charge, in the same shape, or `null` when the refund was recorded without a charge to point at.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `provider_reference` is missing or over 120 characters, `sent_at` is present and not integer Unix seconds, is in the future, or is before the refund was created, or `actor` is not a string or is over 120 characters. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 403 | `refund_not_tenant_settled` | Only a refund settled from your own merchant account can be completed here. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different application — or the id is not this subscription's refund row. Every wrong id answers exactly this, so the path reveals nothing. |
+| 409 | `idempotency_key_conflict` | The `Idempotency-Key` was already used for a different completion. |
+| 409 | `refund_not_open` | The refund already failed, so it is no longer open. (An already-completed refund answers `200`, not this.) |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/refunds/pay_01HXR9Q8Z1/complete" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Idempotency-Key: complete-pay-01HXR9Q8Z1" \
+  -H "Content-Type: application/json" \
+  -d '{ "provider_reference": "MM_TXN_7741209" }'
+```
+
+```typescript TypeScript
+await fetch("https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/refunds/pay_01HXR9Q8Z1/complete", {
+  method: "POST",
+  headers: {
+    "X-API-Key": subsApiKey,
+    "Idempotency-Key": "complete-pay-01HXR9Q8Z1",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ provider_reference: "MM_TXN_7741209" }),
+});
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "refund": {
+    "payment_id": "pay_01HXR9Q8Z1",
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "type": "refund",
+    "status": "succeeded",
+    "amount": -5000,        // GHS 50.00 in pesewas
+    "currency": "GHS",
+    "refund_of_payment_id": "pay_01HXR9P4M7Q",
+    "completed_by": "tenant",
+    "completed_reference": "MM_TXN_7741209",
+    "paid_at": 1798848000
+  },
+  "charge": {
+    "payment_id": "pay_01HXR9P4M7Q",
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "status": "succeeded",
+    "amount": 5000,        // GHS 50.00 in pesewas
+    "currency": "GHS",
+    "refunded_amount": 5000,        // GHS 50.00 in pesewas
+    "refunded_at": 1798848000
+  }
+}
+```

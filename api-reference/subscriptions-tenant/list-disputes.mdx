@@ -1,0 +1,113 @@
+---
+title: "List disputes"
+description: "Paginated list of card disputes opened against the calling application's charges."
+api: "GET /v1/disputes"
+---
+
+Returns the [Application](/guides/applications)'s card disputes — opened when a subscriber asks their card issuer to pull a charge back — ordered oldest first. It is the replay safety net for the [`subscription.dispute_updated`](/guides/subscriptions/webhooks) and `payment.dispute_updated` webhooks: an event fires once per dispute change, and an Application that missed one replays from here. A row whose dispute changes re-sorts under its new `updated_at`, so resuming from `next_cursor` picks it up again.
+
+The newest 10 seconds are held back from every page, so a write landing in the same second as a cursor already handed out can never slip behind it. The cursor format is shared with [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges).
+
+Requires the `X-API-Key` header with a Subscriptions capability key.
+
+## Query parameters
+
+<ParamField query="status" type="string">
+  Exact match on the stored status string. Anything that matches nothing returns an empty page.
+</ParamField>
+
+<ParamField query="limit" type="number" default="50">
+  Page size, from `1` to `100`.
+</ParamField>
+
+<ParamField query="cursor" type="string">
+  Opaque resume point from a previous page's `next_cursor`. Anything else is rejected.
+</ParamField>
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="data" type="array">
+  The page's disputes, oldest first.
+
+  <Expandable title="dispute">
+    <ResponseField name="dispute_id" type="string">mgPass dispute id, e.g. `dsp_01HXR9P4M7Q`.</ResponseField>
+    <ResponseField name="provider" type="string">The provider that raised the dispute.</ResponseField>
+    <ResponseField name="provider_dispute_id" type="string">The dispute's id at the provider.</ResponseField>
+    <ResponseField name="kind" type="string">What was disputed: `subscription_charge` or `payment` (a one-off payment).</ResponseField>
+    <ResponseField name="application_id" type="string">Your Application.</ResponseField>
+    <ResponseField name="payment_id" type="string">The disputed charge: the subscription charge id, or the one-off payment id, per `kind`.</ResponseField>
+    <ResponseField name="status" type="string">The raw status string from the provider (hyphenated, e.g. `awaiting-merchant-feedback`). A value the provider adds tomorrow lands here as-is, so treat it as an open string. `resolved` is the only terminal state.</ResponseField>
+    <ResponseField name="category" type="string | null">The provider's dispute category, when sent.</ResponseField>
+    <ResponseField name="resolution" type="string | null">How the dispute was resolved (hyphenated, e.g. `merchant-accepted`), or `null` while open.</ResponseField>
+    <ResponseField name="amount" type="number">What the provider would pull, in minor units of `currency`.</ResponseField>
+    <ResponseField name="currency" type="string">ISO currency, e.g. `GHS`.</ResponseField>
+    <ResponseField name="due_at" type="number | null">Unix seconds. When your response is due at the provider, or `null`.</ResponseField>
+    <ResponseField name="opened_at" type="number | null">Unix seconds. When the provider opened the dispute, or `null`.</ResponseField>
+    <ResponseField name="provider_updated_at" type="number | null">Unix seconds. When the provider last updated the dispute, or `null`.</ResponseField>
+    <ResponseField name="created_at" type="number">Unix seconds. When mgPass recorded the dispute.</ResponseField>
+    <ResponseField name="updated_at" type="number">Unix seconds. Re-stamped on every change — the key a poller resumes on.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+Every key above is always present. A key with no data is `null`, never missing.
+
+<ResponseField name="next_cursor" type="string | null">
+  Where to resume. Present on every page that has rows, the last page included — store it and ask again later for whatever changed since. An empty page hands back the cursor it was given (`null` on a first read that found nothing), so a poller never loses its place.
+</ResponseField>
+
+<ResponseField name="has_more" type="boolean">
+  Whether more rows are ready now. When `false`, wait before asking again.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `limit` is not an integer from 1 to 100, or `cursor` is invalid. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+
+<CodeGroup>
+
+```bash curl
+curl "https://auth.mgpass.net/v1/disputes?status=awaiting-merchant-feedback&limit=50" \
+  -H "X-API-Key: $SUBS_API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/disputes?status=awaiting-merchant-feedback&limit=50",
+  { headers: { "X-API-Key": subsApiKey } }
+);
+const { data, next_cursor, has_more } = await res.json();
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "data": [
+    {
+      "dispute_id": "dsp_01HXR9P4M7Q",
+      "provider": "paystack",
+      "provider_dispute_id": "1234567",
+      "kind": "subscription_charge",
+      "application_id": "app_acme",
+      "payment_id": "pay_01HXR9P4M7Q",
+      "status": "awaiting-merchant-feedback",
+      "category": "fraud",
+      "resolution": null,
+      "amount": 5000,        // GHS 50.00 in pesewas
+      "currency": "GHS",
+      "due_at": 1799270400,
+      "opened_at": 1798761600,
+      "provider_updated_at": 1798761600,
+      "created_at": 1798761700,
+      "updated_at": 1798761700
+    }
+  ],
+  "next_cursor": "djE6MTc5ODc2MTYwMDpwYXlfMDFIWFI5UDRNN1E",
+  "has_more": false
+}
+```

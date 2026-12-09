@@ -639,11 +639,17 @@ for automatic refunds. An Application-supplied refund key with either prefix is
 rejected with `400 invalid_request`.
 
 Refunds on mobile-money prompt payments are sent by hand and tracked: the refund is
-created with status `needs_attention` and a `failure_reason` saying it is refunded
-by hand, your Application gets `payment.refund_updated`, and the row moves to
-`processed` once staff have sent the money. Retrying one stays refused with `409
-refund_manual_required` — there is no automatic path to retry. In sandbox the row
-settles itself after a minute so you can see both states.
+created with status `needs_attention` and a `failure_reason` of "To be refunded by
+hand: this payment method has no automatic refund yet", your Application gets
+`payment.refund_updated`, and the row moves to `processed` once staff have sent the
+money. Retrying one stays refused with `409 refund_manual_required` — there is no
+automatic path to retry. In sandbox the row settles itself after a minute so you can
+see both states.
+
+Every refund carries a `settlement` field saying who moves the money: `provider`
+when it moves through the provider (every card refund), `manual` when it is sent by
+hand. It appears on the refund responses and on the `payment.refund_updated`
+payload. Key on `settlement`, not on `failure_reason` text.
 
 Recommended handling:
 

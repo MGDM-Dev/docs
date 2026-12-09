@@ -96,7 +96,7 @@ CREATE UNIQUE INDEX idx_sponsored_unique
 
 If you POST a sponsor grant for a user who already has an active sponsored sub on the same plan, the endpoint returns **409 `sponsored_subscription_exists`**. The error does not include the existing subscription's id; look it up with the subscriptions list if you need it. This makes the endpoint safe to retry — your job runner won't accidentally create three sponsored subs by retrying a flaky request.
 
-To continue a grant, grant again after it expires. There is no `/extend` endpoint.
+To continue a grant, grant again after it expires.
 
 ## Bulk grants
 

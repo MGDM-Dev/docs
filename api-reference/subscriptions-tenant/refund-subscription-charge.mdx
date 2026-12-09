@@ -1,0 +1,148 @@
+---
+title: "Refund subscription charge"
+description: "Refund a subscription charge in full or in part, optionally cancelling the subscription too."
+api: "POST /v1/subscriptions/{id}/refunds"
+---
+
+Records a refund against one of the subscription's charges. Name the charge by its `payment_id` from [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges). The default is a full refund of what is left to refund on the charge; pass `amount` for a partial one. Over-refunding is impossible: concurrent requests serialize on the charge, and anything above the remainder answers `409`.
+
+How the money moves depends on how the charge was collected. A card charge refunds through the provider, partial allowed. A full refund of a charge collected by Direct Debit refunds automatically. Every other mobile-money refund waits to be sent by hand and reads `needs_attention` until it is. A debit billed by an adopted recurring invoice is refunded by hand from your own merchant account — you close it yourself with the [complete endpoint](/api-reference/subscriptions-tenant/complete-subscription-refund).
+
+A `201` means the refund is recorded (and, on an automatic rail, accepted) — not that the buyer has the money. Follow the refund through [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges), which reconciles open refunds on read, and the [`subscription.refund_updated`](/guides/subscriptions/webhooks) webhook, which fires at creation and on every status change. Both `refund` and `charge` below are the charges-list row shape.
+
+Pass `cancel: true` to cancel the subscription immediately once the refund is recorded. [`subscription.refund_updated`](/guides/subscriptions/webhooks) fires before `subscription.cancelled`. When the cancel fails, the refund stands and the answer says so — nothing is rolled back.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per application. Each application can record at most 50 refunds, totalling at most 500,000 minor units (GHS 5,000), per day; over that, the answer is `429` with `Retry-After` and `resets_at`.
+
+## Headers
+
+<ParamField header="Idempotency-Key" type="string" required>
+  Required. Retries with the same key and the same body replay the current row states with `200`. Retries with the same key and a different body answer **409 `idempotency_key_conflict`**. The key is scoped per subscription: the same key on two different subscriptions records two refunds.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Body
+
+<ParamField body="payment_id" type="string" required>
+  The charge to refund, from [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges). It must sit on this subscription, must not itself be a refund row, and must have status `succeeded`.
+</ParamField>
+
+<ParamField body="amount" type="number">
+  Minor units of the charge's currency. Defaults to the full refundable remainder. Must be a safe positive integer.
+</ParamField>
+
+<ParamField body="reason" type="string">
+  Why the refund was given. At most 500 characters.
+</ParamField>
+
+<ParamField body="actor" type="string">
+  Your staff label for who requested it. At most 120 characters.
+</ParamField>
+
+<ParamField body="cancel" type="boolean" default="false">
+  When `true`, cancels the subscription immediately after the refund is recorded. Must be a JSON boolean when present — anything else (for example the string `"false"`) is rejected.
+</ParamField>
+
+## Response
+
+`201 Created`, or `200 OK` on a replay.
+
+<ResponseField name="refund" type="object">
+  The refund row, in the [charges-list shape](/api-reference/subscriptions-tenant/list-subscription-charges). Its `status` is `pending`, `needs_attention`, `succeeded` or `failed`, and its `amount` is negative.
+</ResponseField>
+
+<ResponseField name="charge" type="object">
+  The refunded charge, in the same shape. Its `refunded_amount` and `refunded_at` count succeeded refunds only.
+</ResponseField>
+
+<ResponseField name="cancelled" type="boolean">
+  Whether the subscription ended up cancelled. `false` unless `cancel: true` was passed. `true` without a second event when the subscription was already cancelled or expired.
+</ResponseField>
+
+<ResponseField name="cancel_error" type="string">
+  Present only when `cancel: true` was passed and the cancel failed: `cancel_failed`, or `adopted_cancel_pending` when the recurring invoice could not be cancelled. The refund stands either way.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `payment_id` is missing, `cancel` is present and not a JSON boolean, `amount` is not a safe positive integer in minor units, `reason` is not a string or is over 500 characters, or `actor` is not a string or is over 120 characters. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different application — or the charge doesn't sit on this subscription. |
+| 409 | `exceeds_remaining` | `amount` is above what is left to refund on the charge. The answer carries `remaining` in minor units. |
+| 409 | `idempotency_key_conflict` | The `Idempotency-Key` was already used for a different refund. |
+| 422 | `not_refundable` | `payment_id` names a refund row rather than a charge, the charge's status is not `succeeded`, the charge is not positive, or the charge has already been fully refunded. |
+| 422 | `provider_rejected` | The provider refused the refund. |
+| 429 | `refund_daily_cap_reached` | The application refunded too much today. The answer carries `retry_after` and `resets_at`, and the response carries a `Retry-After` header. |
+| 502 | `provider_unavailable` | The charge could not be read at the provider, so no automatic rail could be instructed. |
+| 503 | `refunds_unavailable` | Subscription refunds are not available right now. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/refunds" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Idempotency-Key: refund-pay-01HXR9P4M7Q" \
+  -H "Content-Type: application/json" \
+  -d '{ "payment_id": "pay_01HXR9P4M7Q", "reason": "Duplicate renewal charge" }'
+```
+
+```typescript TypeScript
+await fetch("https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/refunds", {
+  method: "POST",
+  headers: {
+    "X-API-Key": subsApiKey,
+    "Idempotency-Key": "refund-pay-01HXR9P4M7Q",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ payment_id: "pay_01HXR9P4M7Q", reason: "Duplicate renewal charge" }),
+});
+```
+
+</CodeGroup>
+
+Both objects below carry the full [charges-list shape](/api-reference/subscriptions-tenant/list-subscription-charges) — every key, `null` when unknown. Abbreviated here to the keys that moved.
+
+```json Response
+{
+  "refund": {
+    "payment_id": "pay_01HXR9Q8Z1",
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "user_id": "usr_abc123",
+    "application_id": "app_acme",
+    "plan_id": "pln_pro_monthly",
+    "type": "refund",
+    "status": "pending",
+    "amount": -5000,        // GHS 50.00 in pesewas
+    "currency": "GHS",
+    "method": "card",
+    "payment_provider": "paystack",
+    "provider_reference": "RF_9P4M7Q2210",
+    "failure_reason": null,
+    "refunded_amount": null,
+    "refund_of_payment_id": "pay_01HXR9P4M7Q",
+    "completed_by": null,
+    "completed_reference": null,
+    "paid_at": null,
+    "refunded_at": null,
+    "created_at": 1798847900,
+    "updated_at": 1798847900
+  },
+  "charge": {
+    "payment_id": "pay_01HXR9P4M7Q",
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "status": "succeeded",
+    "amount": 5000,        // GHS 50.00 in pesewas
+    "currency": "GHS",
+    "refunded_amount": null,
+    "refunded_at": null
+  },
+  "cancelled": false
+}
+```

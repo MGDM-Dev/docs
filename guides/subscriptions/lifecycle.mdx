@@ -142,9 +142,19 @@ A `cancelled` subscription cannot be reactivated directly — the user creates a
 
 ## Cancellation semantics
 
-Cancelling from the subscription page in the [account portal](https://mgpass.net) defaults to "cancel at period end" — the user keeps access through the period they paid for, no refund. The portal shows a "Keep my subscription" button beside a scheduled cancellation, which takes the cancellation back so the subscription renews normally. The portal also offers immediate cancellation, which revokes entitlement now (no refund either; for refunds use the admin endpoint). From your server, use [`POST /v1/subscriptions/{id}/cancel`](/api-reference/subscriptions-tenant/cancel-subscription) to cancel and [`POST /v1/subscriptions/{id}/resume`](/api-reference/subscriptions-tenant/resume-subscription) to take a scheduled cancellation back.
+Cancelling from the subscription page in the [account portal](https://mgpass.net) defaults to "cancel at period end" — the user keeps access through the period they paid for, no refund. The portal shows a "Keep my subscription" button beside a scheduled cancellation, which takes the cancellation back so the subscription renews normally. The portal also offers immediate cancellation, which revokes entitlement now (no refund either — to refund as well, [refund the charge](#refunds-extends-and-pay-links) with `cancel: true`). From your server, use [`POST /v1/subscriptions/{id}/cancel`](/api-reference/subscriptions-tenant/cancel-subscription) to cancel and [`POST /v1/subscriptions/{id}/resume`](/api-reference/subscriptions-tenant/resume-subscription) to take a scheduled cancellation back.
 
 `subscription.cancelled` fires immediately in both cases; `subscription.expired` fires when the period boundary is reached.
+
+## Refunds, extends and pay links
+
+Three calls cover the awkward middle of the lifecycle — after the money moved but before the period ends.
+
+To give money back, [refund the charge](/api-reference/subscriptions-tenant/refund-subscription-charge) in full or in part. Card charges and full Direct Debit refunds move automatically; other mobile-money refunds wait by hand. Refunds of debits billed by an adopted recurring invoice come from your own merchant account, so you [close them yourself](/api-reference/subscriptions-tenant/complete-subscription-refund) once you have sent the money. Follow every refund through [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges) and the `subscription.refund_updated` webhook.
+
+To give time instead of money, [extend the subscription](/api-reference/subscriptions-tenant/extend-subscription) by up to 31 days per call — at most 31 days per subscription in any 30 days. Only `active` and `trialing` subscriptions qualify, and the billing date moves with the extension.
+
+To collect from a subscriber who can pay but has not, [text them a pay link](/api-reference/subscriptions-tenant/create-pay-link). It suits `past_due` subscribers (and `active` ones already due) on the prompted mobile-money path: one tap sends the approval prompt to their phone. Each subscription can be texted once per 24 hours.
 
 ## What's next
 
