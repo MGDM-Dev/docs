@@ -1,0 +1,112 @@
+---
+title: "Extend subscription"
+description: "Move a subscription's period end forward by days, with no charge."
+api: "POST /v1/subscriptions/{id}/extend"
+---
+
+Moves the subscription's current period end forward by `days`, with no charge — goodwill after an outage, for example. On an `active` subscription the billing date becomes the new end, so the days persist into the next period instead of being swallowed at the next renewal. On a `trialing` subscription the trial end moves instead. A [`subscription.extended`](/guides/subscriptions/webhooks) webhook fires.
+
+Only `active` and `trialing` subscriptions can be extended. A subscription managed by the payment provider, one billed by a recurring invoice, and one with a renewal in flight are all refused. Each subscription can be extended at most 31 days in any trailing 30 days.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per application. Each application can also make at most 100 extensions per day; over that, the answer is `429` with `Retry-After` and `resets_at`.
+
+## Headers
+
+<ParamField header="Idempotency-Key" type="string" required>
+  Required. Retries with the same key and the same body replay the first answer. Retries with the same key and a different body answer **409 `idempotency_key_conflict`**. The key is scoped per subscription: the same key on two different subscriptions extends both.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Body
+
+<ParamField body="days" type="number" required>
+  Days to add, from `1` to `31`.
+</ParamField>
+
+<ParamField body="reason" type="string">
+  Why the subscription was extended. At most 500 characters. Carried on the webhook.
+</ParamField>
+
+<ParamField body="actor" type="string">
+  Your staff label for who extended it. At most 120 characters. Carried on the webhook.
+</ParamField>
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="subscription" type="object">
+  The extended subscription, in the row shape described in [List subscriptions](/api-reference/subscriptions-tenant/list-subscriptions).
+</ResponseField>
+
+<ResponseField name="extended_by_days" type="number">
+  The days granted — the `days` you sent.
+</ResponseField>
+
+<ResponseField name="previous_period_end" type="number">
+  Unix seconds. The period end before this call moved it.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `days` is not an integer from 1 to 31, `reason` is not a string or is over 500 characters, or `actor` is not a string or is over 120 characters. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different application. |
+| 409 | `subscription_past_due` | A `past_due` subscription cannot be extended. |
+| 409 | `subscription_not_active` | Only an `active` or `trialing` subscription can be extended. |
+| 409 | `extend_not_supported` | The subscription is managed by the payment provider or billed by a recurring invoice. |
+| 409 | `renewal_in_progress` | A renewal is in flight. |
+| 409 | `extend_limit_reached` | The 31 days per subscription per 30 days are used up. The answer carries `granted_days`, `max_days` (31) and `resets_at` when known. |
+| 409 | `idempotency_key_conflict` | The `Idempotency-Key` was already used for a different extend. |
+| 429 | `extend_daily_cap_reached` | The application extended too many subscriptions today. The answer carries `retry_after` and `resets_at`, and the response carries a `Retry-After` header. |
+| 503 | `extends_unavailable` | Subscription extends are not available right now. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/extend" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Idempotency-Key: extend-sub-01HXR7Q2ZK-3d" \
+  -H "Content-Type: application/json" \
+  -d '{ "days": 3, "reason": "Goodwill after the outage on 4 December" }'
+```
+
+```typescript TypeScript
+await fetch("https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/extend", {
+  method: "POST",
+  headers: {
+    "X-API-Key": subsApiKey,
+    "Idempotency-Key": "extend-sub-01HXR7Q2ZK-3d",
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ days: 3, reason: "Goodwill after the outage on 4 December" }),
+});
+```
+
+</CodeGroup>
+
+The `subscription` below carries the full [List subscriptions](/api-reference/subscriptions-tenant/list-subscriptions) row shape. Abbreviated here to the keys that matter.
+
+```json Response
+{
+  "subscription": {
+    "id": "sub_01HXR7Q2ZK",
+    "user_id": "usr_abc123",
+    "plan_id": "plan_pro_monthly",
+    "application_id": "app_acme",
+    "status": "active",
+    "current_period_start": 1798761600,
+    "current_period_end": 1801612800,
+    "payment_method": "mobile_money"
+  },
+  "extended_by_days": 3,
+  "previous_period_end": 1801353600
+}
+```

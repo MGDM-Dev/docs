@@ -193,6 +193,7 @@ mgPass sends exactly these events. Nothing else arrives as a webhook.
 | `payment.abandoned` | A one-off payment expired or was cancelled while pending | [Payment events](#payment-events) |
 | `payment.late_success_after_cancel` | Money arrived after cancellation | [Payment events](#payment-events) |
 | `payment.refund_updated` | A refund status changed | [Payment events](#payment-events) |
+| `payment.dispute_updated` | A card dispute was opened or changed on a one-off payment | [Payment events](#payment-events) |
 | `mandate.exhausted` | A mandate is exhausted | `mandate_id`, `application_id`, `down_payment_id`, `status`, `method`, `currency`, `charges_used`, `amount_used`, `attempts_used`, `max_charges`, `max_total`, `max_attempts`, `not_after`, `revoked_at`, `occurred_at` |
 | `mandate.revoked` | A mandate is revoked | `mandate_id`, `application_id`, `down_payment_id`, `status`, `method`, `currency`, `charges_used`, `amount_used`, `attempts_used`, `max_charges`, `max_total`, `max_attempts`, `not_after`, `revoked_at`, `occurred_at` |
 | `application.deleting` | The Application is deleted; sent once as a farewell | [Subscription webhooks](/guides/subscriptions/webhooks#application-deleting) |
@@ -213,12 +214,13 @@ events because they are different things that happened to a buyer.
 | `payment.abandoned` | The payment expired, or you cancelled it while pending. Cancellation adds `cancelled: true` to `data`. |
 | `payment.late_success_after_cancel` | Money arrived after cancellation. Emitted instead of `payment.succeeded`. [Accept the payment](/api-reference/payments/accept-payment) by `accept_by` if you can still fulfil it. |
 | `payment.refund_updated` | A refund status changed, whether automatic or initiated by your Application. |
+| `payment.dispute_updated` | A card dispute was opened or changed on a one-off payment. |
 
-All five events include a non-null `receipt_url` in `data`, linking to the
+All events in the table except `payment.dispute_updated` include a non-null `receipt_url` in `data`, linking to the
 [buyer's current receipt](/guides/one-off-payments#buyer-receipts). This includes
 `payment.failed`, even though failed payments do not trigger buyer emails.
 
-Payment events other than `payment.refund_updated` include `cancelled_at`, `accept_by`,
+Payment events other than `payment.refund_updated` and `payment.dispute_updated` include `cancelled_at`, `accept_by`,
 `notified_at` and `accepted_at` in `data`, each Unix seconds or `null`. `notified_via`
 is `webhook`, `api` or `null` and identifies the first recorded Application notification.
 See the
@@ -264,6 +266,8 @@ For example, a processed automatic refund has this `data`:
   "automatic": true
 }
 ```
+
+`payment.dispute_updated` uses a different `data` shape: `user_id`, `payment_id`, the `dispute` object (same shape as [`GET /v1/disputes`](/api-reference/subscriptions-tenant/list-disputes) serves), and the `payment` object. It fires once per dispute change — when the dispute opens and on each later change to its status, due date or resolution.
 
 ## Retry policy
 

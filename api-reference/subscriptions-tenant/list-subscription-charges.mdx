@@ -1,0 +1,174 @@
+---
+title: "List subscription charges"
+description: "Paginated ledger of every charge and refund row on the calling application, oldest change first."
+api: "GET /v1/subscription-charges"
+---
+
+Returns the [Application](/guides/applications)'s subscription charges — one row per charge attempt and one row per refund — ordered oldest change first. Poll it to keep your own ledger for revenue reports, payouts, receipts and dispute packs: every row carries `updated_at`, and a row whose status changes re-sorts under its new timestamp, so resuming from `next_cursor` picks it up again.
+
+The newest 10 seconds are held back from every page, so a write landing in the same second as a cursor already handed out can never slip behind it. A page therefore never repeats or skips a row while it is unchanged.
+
+Refund rows on the page are reconciled on read: an open provider-rail refund is checked before it is served, so its `status` is current as of the read. A row that flips moves into the held-back zone and appears again on the next page.
+
+Requires the `X-API-Key` header with a Subscriptions capability key.
+
+## Query parameters
+
+<ParamField query="user_id" type="string">
+  Filter to a single user. A filter naming another Application's user simply matches nothing.
+</ParamField>
+
+<ParamField query="subscription_id" type="string">
+  Filter to a single subscription, e.g. `sub_01HXR7Q2ZK`. A filter naming another Application's subscription simply matches nothing.
+</ParamField>
+
+<ParamField query="updated_since" type="number">
+  Only rows changed since this Unix timestamp.
+</ParamField>
+
+<ParamField query="limit" type="number" default="50">
+  Page size, from `1` to `100`.
+</ParamField>
+
+<ParamField query="cursor" type="string">
+  Opaque resume point from a previous page's `next_cursor`. Anything else is rejected.
+</ParamField>
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="data" type="array">
+  The page's charge rows, oldest change first.
+
+  <Expandable title="charge">
+    <ResponseField name="payment_id" type="string">This row's id, e.g. `pay_01HXR9P4M7Q`.</ResponseField>
+    <ResponseField name="subscription_id" type="string">The charged subscription.</ResponseField>
+    <ResponseField name="user_id" type="string">The subscriber.</ResponseField>
+    <ResponseField name="application_id" type="string">Your Application.</ResponseField>
+    <ResponseField name="plan_id" type="string | null">The `pln_` id the charge paid for, fixed when the charge was written. An upgrade charge carries the new plan. A refund row copies its charge's plan.</ResponseField>
+    <ResponseField name="type" type="string">`initial` (the first charge), `renewal`, `upgrade` (a plan-change charge), `tokenisation` (a card check) or `refund`.</ResponseField>
+    <ResponseField name="status" type="string">Charge rows keep their stored status. Refund rows use `pending` (the provider rail still has it open), `needs_attention` (a by-hand refund waiting to be sent), `succeeded` (the money moved) or `failed`.</ResponseField>
+    <ResponseField name="amount" type="number">Minor units of `currency`. Negative on refund rows.</ResponseField>
+    <ResponseField name="currency" type="string">ISO currency, e.g. `GHS`.</ResponseField>
+    <ResponseField name="method" type="string">How the charge was paid: `card` or `mobile_money`. The card or wallet itself is never returned.</ResponseField>
+    <ResponseField name="payment_provider" type="string">`paystack` or `hubtel`.</ResponseField>
+    <ResponseField name="provider_reference" type="string | null">The provider's reference for the charge, when there is one.</ResponseField>
+    <ResponseField name="fee_amount" type="null">Always `null`: subscription charges record no fee.</ResponseField>
+    <ResponseField name="settled_amount" type="null">Always `null`: subscription charges record no fee.</ResponseField>
+    <ResponseField name="platform_fee" type="null">Always `null`: subscription charges record no fee.</ResponseField>
+    <ResponseField name="period_start" type="number | null">Unix seconds. The start of the period a successful charge paid for. `null` on failed charges and older rows.</ResponseField>
+    <ResponseField name="period_end" type="number | null">Unix seconds. The end of the period a successful charge paid for. `null` on failed charges and older rows.</ResponseField>
+    <ResponseField name="failure_reason" type="string | null">Why the row failed, or `null`.</ResponseField>
+    <ResponseField name="refunded_amount" type="number | null">What of this charge has been refunded, in minor units — the charge's full amount when the charge itself was flipped to refunded, otherwise the total of the succeeded refunds against it. `null` when the charge has no refund. Always `null` on refund rows: a refund row's own amount is the refund.</ResponseField>
+    <ResponseField name="refund_of_payment_id" type="string | null">On a refund row, the `payment_id` of the charge it refunded. `null` on every other row.</ResponseField>
+    <ResponseField name="completed_by" type="string | null">On a completed by-hand refund, who recorded the money moving: `tenant` (your Application, through the [complete endpoint](/api-reference/subscriptions-tenant/complete-subscription-refund)) or `staff`. `null` on every other row, and on a by-hand refund still open.</ResponseField>
+    <ResponseField name="completed_reference" type="string | null">The transaction id recorded at that completion. `null` whenever `completed_by` is.</ResponseField>
+    <ResponseField name="receipt_url" type="null">Always `null`: there is no receipt page for subscription charges.</ResponseField>
+    <ResponseField name="paid_at" type="number | null">Unix seconds. On a charge row, when the charge first succeeded — never cleared. On a refund row, `null` until the money moves.</ResponseField>
+    <ResponseField name="refunded_at" type="number | null">Unix seconds. When the latest refund against this charge completed. `null` when the charge was never refunded.</ResponseField>
+    <ResponseField name="created_at" type="number">Unix seconds. A charge sent on the 31st that settles on the 1st keeps the attempt's start here, while `paid_at` lands on the 1st.</ResponseField>
+    <ResponseField name="updated_at" type="number | null">Unix seconds. Re-stamped on every change — the key a poller resumes on.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+Every key above is always present. A key with no data is `null`, never missing. Payment handles are never returned: no card digits or brand, no wallet number, no authorization or mandate reference.
+
+<ResponseField name="next_cursor" type="string | null">
+  Where to resume. Present on every page that has rows, the last page included — store it and ask again later for whatever changed since. An empty page hands back the cursor it was given (`null` on a first read that found nothing), so a poller never loses its place.
+</ResponseField>
+
+<ResponseField name="has_more" type="boolean">
+  Whether more rows are ready now. When `false`, wait before asking again.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `limit` is not an integer from 1 to 100, `updated_since` is not Unix seconds, or `cursor` is invalid. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+
+<CodeGroup>
+
+```bash curl
+curl "https://auth.mgpass.net/v1/subscription-charges?subscription_id=sub_01HXR7Q2ZK&limit=50" \
+  -H "X-API-Key: $SUBS_API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/subscription-charges?subscription_id=sub_01HXR7Q2ZK&limit=50",
+  { headers: { "X-API-Key": subsApiKey } }
+);
+const { data, next_cursor, has_more } = await res.json();
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "data": [
+    {
+      "payment_id": "pay_01HXR9P4M7Q",
+      "subscription_id": "sub_01HXR7Q2ZK",
+      "user_id": "usr_abc123",
+      "application_id": "app_acme",
+      "plan_id": "pln_pro_monthly",
+      "type": "renewal",
+      "status": "succeeded",
+      "amount": 5000,        // GHS 50.00 in pesewas
+      "currency": "GHS",
+      "method": "mobile_money",
+      "payment_provider": "hubtel",
+      "provider_reference": "HB_REF_88213",
+      "fee_amount": null,
+      "settled_amount": null,
+      "platform_fee": null,
+      "period_start": 1798761600,
+      "period_end": 1801353600,
+      "failure_reason": null,
+      "refunded_amount": 5000,        // GHS 50.00 in pesewas
+      "refund_of_payment_id": null,
+      "completed_by": null,
+      "completed_reference": null,
+      "receipt_url": null,
+      "paid_at": 1798761600,
+      "refunded_at": 1798848000,
+      "created_at": 1798761500,
+      "updated_at": 1798848000
+    },
+    {
+      "payment_id": "pay_01HXR9Q8Z1",
+      "subscription_id": "sub_01HXR7Q2ZK",
+      "user_id": "usr_abc123",
+      "application_id": "app_acme",
+      "plan_id": "pln_pro_monthly",
+      "type": "refund",
+      "status": "succeeded",
+      "amount": -5000,        // GHS 50.00 in pesewas
+      "currency": "GHS",
+      "method": "mobile_money",
+      "payment_provider": "hubtel",
+      "provider_reference": "HB_RFD_44102",
+      "fee_amount": null,
+      "settled_amount": null,
+      "platform_fee": null,
+      "period_start": null,
+      "period_end": null,
+      "failure_reason": null,
+      "refunded_amount": null,
+      "refund_of_payment_id": "pay_01HXR9P4M7Q",
+      "completed_by": null,
+      "completed_reference": null,
+      "receipt_url": null,
+      "paid_at": 1798848000,
+      "refunded_at": null,
+      "created_at": 1798847900,
+      "updated_at": 1798848000
+    }
+  ],
+  "next_cursor": "djE6MTc5ODc2MTYwMDpwYXlfMDFIWFI5UDRNN1E",
+  "has_more": false
+}
+```

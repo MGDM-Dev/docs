@@ -1313,6 +1313,73 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Subscription' }
 
+  /v1/subscription-charges:
+    get:
+      operationId: tenantListSubscriptionCharges
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — list subscription charges
+      description: |
+        The calling application's subscription charges, oldest change first,
+        keyed over `(updated_at, id)`. `next_cursor` is present on every page
+        that has rows (store it and ask again later); an empty page hands back
+        the cursor it was given, or `null` on a first read. The newest 10
+        seconds are held back so a same-second write can never land behind a
+        cursor already handed out. Open provider-rail refunds on the page are
+        reconciled on read.
+      parameters:
+        - { in: query, name: user_id, schema: { type: string } }
+        - { in: query, name: subscription_id, schema: { type: string } }
+        - { in: query, name: updated_since, schema: { type: integer, description: 'Only rows changed since this Unix timestamp.' } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, minimum: 1, maximum: 100 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        '200':
+          description: A page of charges.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SubscriptionCharge' }
+                  next_cursor: { type: [string, "null"] }
+                  has_more: { type: boolean }
+        '400':
+          description: '`invalid_request` — `limit` is not an integer from 1 to 100, `updated_since` is not Unix seconds, or `cursor` is invalid.'
+
+  /v1/disputes:
+    get:
+      operationId: tenantListDisputes
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — list card disputes
+      description: |
+        The calling application's card disputes, oldest first, keyed over
+        `(updated_at, id)` with the charges list's cursor format and 10-second
+        hold-back. The replay safety net for `subscription.dispute_updated` and
+        `payment.dispute_updated`.
+      parameters:
+        - { in: query, name: status, schema: { type: string, description: 'Exact match on the stored provider status string. Anything else matches nothing.' } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, minimum: 1, maximum: 100 } }
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        '200':
+          description: A page of disputes.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaymentDispute' }
+                  next_cursor: { type: [string, "null"] }
+                  has_more: { type: boolean }
+        '400':
+          description: '`invalid_request` — `limit` is not an integer from 1 to 100, or `cursor` is invalid.'
+
   /v1/subscriptions/{id}/cancel:
     post:
       operationId: tenantCancelSubscription
@@ -1435,6 +1502,225 @@ paths:
           description: '`invalid_state` — no cancellation is pending, the status is not `active` or `trialing`, the current period has ended, or the subscription is managed by the payment provider and cannot be resumed. `adopted_invoice_fixed_terms` — the subscription is billed by an adopted recurring invoice with fixed terms.'
         '404':
           description: Subscription does not exist or belongs to a different application.
+
+  /v1/subscriptions/{id}/refunds:
+    post:
+      operationId: tenantRefundSubscriptionCharge
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — refund a subscription charge
+      description: |
+        Records a refund against one of the subscription's charges, full by
+        default or partial with `amount`. A 201 means recorded, not that the
+        buyer has the money — follow the refund through GET
+        /v1/subscription-charges and `subscription.refund_updated`. With
+        `cancel: true` the subscription is cancelled immediately after the
+        refund is recorded; when that cancel fails the refund stands and the
+        answer carries `cancel_error`. Rate limit: 30 requests per minute per
+        application. Daily caps per application: 50 refunds, GHS 5,000.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+          description: Scoped per subscription. Same key + same body replays with 200 and the current row states; same key + different body is 409 `idempotency_key_conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payment_id]
+              properties:
+                payment_id: { type: string, description: 'The charge to refund. Must sit on this subscription, must not be a refund row, and must have status `succeeded`.' }
+                amount: { type: integer, description: 'Minor units of the charge currency. Defaults to the full refundable remainder.' }
+                reason: { type: string, maxLength: 500 }
+                actor: { type: string, maxLength: 120 }
+                cancel: { type: boolean, default: false, description: 'Must be a JSON boolean when present. True cancels the subscription immediately after the refund is recorded.' }
+      responses:
+        '201':
+          description: Refund recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refund: { $ref: '#/components/schemas/SubscriptionCharge' }
+                  charge: { $ref: '#/components/schemas/SubscriptionCharge' }
+                  cancelled: { type: boolean }
+                  cancel_error: { type: string, description: '`cancel_failed`, or `adopted_cancel_pending` when the recurring invoice could not be cancelled.' }
+        '200':
+          description: Replay of the same Idempotency-Key and body, with the current row states.
+        '400':
+          description: '`invalid_request` — `payment_id` is missing, `cancel` is present and not a JSON boolean, `amount` is not a safe positive integer in minor units, `reason` is not a string or is over 500 characters, or `actor` is not a string or is over 120 characters.'
+        '404':
+          description: Subscription does not exist or belongs to a different application — or the charge does not sit on this subscription.
+        '409':
+          description: '`exceeds_remaining` (with `remaining` in minor units) or `idempotency_key_conflict` (the key was already used for a different refund).'
+        '422':
+          description: '`not_refundable` (a refund row, a non-`succeeded` or non-positive charge, or an already fully refunded charge) or `provider_rejected` (the provider refused the refund).'
+        '429':
+          description: '`refund_daily_cap_reached` — the application refunded too much today. Carries `retry_after` and `resets_at`, plus a `Retry-After` header.'
+        '502':
+          description: '`provider_unavailable` — the charge could not be read at the provider.'
+        '503':
+          description: '`refunds_unavailable` — subscription refunds are not available right now.'
+
+  /v1/subscriptions/{id}/refunds/{payment_id}/complete:
+    post:
+      operationId: tenantCompleteSubscriptionRefund
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — complete a self-settled refund
+      description: |
+        Records that the Application sent a by-hand refund from its own
+        merchant account (an adopted-invoice debit's refund). Only refunds
+        settled from the tenant merchant account that are still open can be
+        completed here. An already-completed refund answers 200 with the
+        current row and no second event. Rate limit: 30 requests per minute
+        per application.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: path, name: payment_id, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+          description: Scoped per subscription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider_reference]
+              properties:
+                provider_reference: { type: string, maxLength: 120, description: 'The transaction id the money moved under.' }
+                sent_at: { type: integer, description: 'Unix seconds when the money moved. Must not be in the future or before the refund was created.' }
+                actor: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: Completed refund and its charge.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refund: { $ref: '#/components/schemas/SubscriptionCharge' }
+                  charge: { $ref: '#/components/schemas/SubscriptionCharge' }
+        '400':
+          description: '`invalid_request` — `provider_reference` is missing or over 120 characters, `sent_at` is not integer Unix seconds / in the future / before the refund was created, or `actor` is not a string or is over 120 characters.'
+        '403':
+          description: '`refund_not_tenant_settled` — only a refund settled from the tenant merchant account can be completed here.'
+        '404':
+          description: Subscription does not exist, belongs to a different application, or the id is not this subscription's refund row.
+        '409':
+          description: '`refund_not_open` — the refund already failed, so it is no longer open. `idempotency_key_conflict` — the key was already used for a different completion.'
+
+  /v1/subscriptions/{id}/extend:
+    post:
+      operationId: tenantExtendSubscription
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — extend a subscription by days
+      description: |
+        Moves the current period end forward by `days` with no charge. On an
+        `active` subscription the billing date becomes the new end, so the
+        days persist; on a `trialing` subscription the trial end moves
+        instead. Fires `subscription.extended`. At most 31 days per
+        subscription in any trailing 30 days. Rate limit: 30 requests per
+        minute per application, plus a per-application daily count cap.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+          description: Scoped per subscription. Same key + same body replays the first answer; same key + different body is 409 `idempotency_key_conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: { type: integer, minimum: 1, maximum: 31 }
+                reason: { type: string, maxLength: 500 }
+                actor: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: Extended subscription.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscription: { $ref: '#/components/schemas/Subscription' }
+                  extended_by_days: { type: integer }
+                  previous_period_end: { type: integer, description: 'Unix seconds. The period end before this call moved it.' }
+        '400':
+          description: '`invalid_request` — `days` is not an integer from 1 to 31, `reason` is not a string or is over 500 characters, or `actor` is not a string or is over 120 characters.'
+        '404':
+          description: Subscription does not exist or belongs to a different application.
+        '409':
+          description: '`subscription_past_due`, `subscription_not_active`, `extend_not_supported` (managed by the payment provider or billed by a recurring invoice), `renewal_in_progress`, `extend_limit_reached` (with `granted_days`, `max_days` and `resets_at` when known), or `idempotency_key_conflict`.'
+        '429':
+          description: '`extend_daily_cap_reached` — the application extended too many subscriptions today. Carries `retry_after` and `resets_at`, plus a `Retry-After` header.'
+        '503':
+          description: '`extends_unavailable` — subscription extends are not available right now.'
+
+  /v1/subscriptions/{id}/pay-link:
+    post:
+      operationId: tenantSendPayLink
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — text a pay link now
+      description: |
+        Issues a tap-when-ready pay link for a due subscriber on the prompted
+        mobile-money path and, unless `send_sms` is false, texts it to the
+        number on file. The URL is returned either way. One text per
+        subscription per 24 hours. Rate limit: 30 requests per minute per
+        application.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+          description: Scoped per subscription. A blind retry after a timeout would otherwise revoke the link the first attempt texted and burn the 24-hour text slot.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                send_sms: { type: boolean, default: true, description: 'Must be a JSON boolean when present. False issues the link without texting it and without claiming the 24-hour text slot.' }
+                actor: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: Issued link.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  expires_at: { type: integer, description: 'Unix seconds.' }
+                  sent: { type: boolean }
+                  to: { type: [string, "null"], description: 'The number texted, masked to its last 3 digits. Null when nothing was texted.' }
+        '400':
+          description: '`invalid_request` — `send_sms` is present and not a JSON boolean, or `actor` is not a string or is over 120 characters.'
+        '404':
+          description: Subscription does not exist or belongs to a different application.
+        '409':
+          description: '`pay_link_not_available` — with `reason` `direct_debit`, `adopted_invoice`, `card` or `not_due`. `idempotency_key_conflict` — the key was already used for a different pay-link request.'
+        '429':
+          description: '`pay_link_sms_limited` — a pay link was already texted for this subscription in the last 24 hours. Still carries a fresh link (`url`, `expires_at`, `sent: false`, `to: null`) with `retry_after` and `resets_at`, plus a `Retry-After` header. The previously texted link is revoked.'
+        '502':
+          description: '`pay_link_sms_failed` — the link was issued but the text could not be sent. Carries the link; the text slot was refunded, so retrying texts.'
 
   /v1/sponsored-subscriptions:
     post:
@@ -5034,6 +5320,69 @@ components:
         metadata: { type: object, additionalProperties: true }
         idempotency_key: { type: string }
 
+    SubscriptionCharge:
+      type: object
+      description: |
+        One row of the subscription ledger: a charge attempt or a refund.
+        Served by GET /v1/subscription-charges, the refund endpoints, and the
+        `charge` / `refund` objects on subscription webhooks. Every key is
+        always present — a key with no data is `null`, never missing.
+        Timestamps are Unix seconds. Amounts are minor units.
+      properties:
+        payment_id: { type: string }
+        subscription_id: { type: string }
+        user_id: { type: string }
+        application_id: { type: string }
+        plan_id: { type: [string, "null"], description: 'The plan the charge paid for, fixed at write time. A refund row copies its charge plan.' }
+        type: { type: string, enum: [initial, renewal, upgrade, tokenisation, refund], description: '`initial` (the first charge), `renewal`, `upgrade` (a plan-change charge), `tokenisation` (a card check) or `refund`.' }
+        status: { type: string, description: 'Charge rows keep their stored status. Refund rows use `pending`, `needs_attention`, `succeeded` or `failed`.' }
+        amount: { type: integer, description: 'Minor units. Negative on refund rows.' }
+        currency: { type: string }
+        method: { type: string, enum: [card, mobile_money], description: 'How the charge was paid. The card or wallet itself is never returned.' }
+        payment_provider: { type: string, enum: [paystack, hubtel] }
+        provider_reference: { type: [string, "null"] }
+        fee_amount: { type: "null", description: 'Always null: subscription charges record no fee.' }
+        settled_amount: { type: "null", description: 'Always null: subscription charges record no fee.' }
+        platform_fee: { type: "null", description: 'Always null: subscription charges record no fee.' }
+        period_start: { type: [integer, "null"], description: 'Unix seconds. The period a successful charge paid for. Null on failed charges and older rows.' }
+        period_end: { type: [integer, "null"], description: 'Unix seconds. The period a successful charge paid for. Null on failed charges and older rows.' }
+        failure_reason: { type: [string, "null"] }
+        refunded_amount: { type: [integer, "null"], description: 'What of this charge has been refunded, in minor units. Null when the charge has no refund, and always null on refund rows.' }
+        refund_of_payment_id: { type: [string, "null"], description: 'On a refund row, the refunded charge. Null on every other row.' }
+        completed_by: { type: [string, "null"], enum: [tenant, staff, null], description: 'On a completed by-hand refund, who recorded the money moving. Null on every other row, and on a by-hand refund still open.' }
+        completed_reference: { type: [string, "null"], description: 'The transaction id recorded at that completion. Null whenever `completed_by` is.' }
+        receipt_url: { type: "null", description: 'Always null: there is no receipt page for subscription charges.' }
+        paid_at: { type: [integer, "null"], description: 'Unix seconds. On a charge row, when the charge first succeeded. On a refund row, null until the money moves.' }
+        refunded_at: { type: [integer, "null"], description: 'Unix seconds. When the latest refund against this charge completed. Null when never refunded.' }
+        created_at: { type: integer, description: 'Unix seconds.' }
+        updated_at: { type: [integer, "null"], description: 'Unix seconds. Re-stamped on every change.' }
+
+    PaymentDispute:
+      type: object
+      description: |
+        A card dispute opened against a subscription charge or a one-off
+        payment. Served by GET /v1/disputes and the `dispute` objects on
+        `subscription.dispute_updated` and `payment.dispute_updated`. Every
+        key is always present — a key with no data is `null`, never missing.
+        Timestamps are Unix seconds. Amounts are minor units.
+      properties:
+        dispute_id: { type: string }
+        provider: { type: string, description: 'The provider that raised the dispute.' }
+        provider_dispute_id: { type: string }
+        kind: { type: string, enum: [subscription_charge, payment] }
+        application_id: { type: string }
+        payment_id: { type: string, description: 'The disputed charge: the subscription charge id, or the one-off payment id, per `kind`.' }
+        status: { type: string, description: 'The raw provider status string (hyphenated). `resolved` is the only terminal state.' }
+        category: { type: [string, "null"] }
+        resolution: { type: [string, "null"] }
+        amount: { type: integer, description: 'What the provider would pull, in minor units.' }
+        currency: { type: string }
+        due_at: { type: [integer, "null"], description: 'Unix seconds.' }
+        opened_at: { type: [integer, "null"], description: 'Unix seconds.' }
+        provider_updated_at: { type: [integer, "null"], description: 'Unix seconds.' }
+        created_at: { type: integer, description: 'Unix seconds.' }
+        updated_at: { type: integer, description: 'Unix seconds. Re-stamped on every change.' }
+
     CheckoutMode:
       type: string
       enum: [hosted, embedded]
@@ -5901,6 +6250,7 @@ components:
         currency: { type: string }
         status: { type: string, enum: [pending, processing, needs_attention, processed, failed] }
         failure_reason: { type: string, description: Present only when a failure reason is available. }
+        settlement: { type: string, enum: [provider, manual], description: 'Who moves the money. `provider`: the payment provider returns it (every card refund). `manual`: it is sent back by hand; the refund is created at `needs_attention` and moves to `processed` once the money has been sent. Key on this, not on `failure_reason` text.' }
         created_at: { type: integer, description: Unix seconds. }
         updated_at: { type: integer, description: Unix seconds. }
 
@@ -5961,6 +6311,7 @@ components:
         status: { $ref: '#/components/schemas/OneOffRefund/properties/status' }
         failure_reason: { type: [string, 'null'] }
         automatic: { type: boolean, description: 'True when the refund uses the reserved mgp-auto-cancel: idempotency-key prefix.' }
+        settlement: { type: string, enum: [provider, manual], description: 'Who moves the money. `provider`: the payment provider returns it (every card refund). `manual`: it is sent back by hand; the refund is created at `needs_attention` and moves to `processed` once the money has been sent. Key on this, not on `failure_reason` text.' }
 
     OneOffPayment:
       type: object
