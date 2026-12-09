@@ -6,7 +6,7 @@ api: "PUT /v1/subscriptions/{id}/adopted-invoice/customer-mobile-number"
 
 Sets the mobile-money number that a subscription moved from an older recurring mobile-money arrangement is debited from today. The [Direct Debit switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) is texted to this number, and the subscriber approves automatic payments on it. Without it, the link goes to the subscriber's mgPass phone number, which many moved subscribers don't have.
 
-A different number revokes the subscription's live switch links, so a link texted to the old number stops working. The same number changes nothing.
+When the number in use changes, the subscription's live switch links are revoked, so a link texted to the old number stops working. That day's text is then freed, once per subscription per 24 hours, so you can [send the corrected link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) straight away. Setting the number already in use, including the account's phone, revokes nothing.
 
 Any Ghanaian number is stored, but only MTN and Telecel numbers can switch. With an AirtelTigo number the subscription stays on its existing arrangement, and [sending a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) answers `switch_unavailable` with `network_unavailable`.
 
@@ -32,7 +32,7 @@ Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit:
 
 <ResponseField name="customer_mobile_number" type="string">The number, masked to its last 3 digits, e.g. `*** *** 567`.</ResponseField>
 
-<ResponseField name="changed" type="boolean">`false` when the number was already set to this value. Nothing is revoked.</ResponseField>
+<ResponseField name="changed" type="boolean">`true` when the number in use changed. The number in use is the one set here, or the account's phone when none was set. `false` otherwise, and nothing is revoked.</ResponseField>
 
 ## Errors
 

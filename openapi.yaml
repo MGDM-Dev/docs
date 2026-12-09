@@ -1892,7 +1892,7 @@ paths:
                 type: object
                 properties:
                   customer_mobile_number: { type: string, description: 'Masked to its last 3 digits.' }
-                  changed: { type: boolean, description: '`false` when the number was already set to this value.' }
+                  changed: { type: boolean, description: '`true` when the number in use (this number, or the account phone when none was set) changed. `false` otherwise, and nothing is revoked.' }
         '400':
           description: '`invalid_request` — the body is not JSON, or `customer_mobile_number` is not a Ghanaian number.'
         '404':
