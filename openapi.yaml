@@ -1858,6 +1858,50 @@ paths:
         '502':
           description: '`sms_send_failed` — the text could not be sent; the 24-hour slot was released. Retry on the same key.'
 
+  /v1/subscriptions/{id}/adopted-invoice/customer-mobile-number:
+    put:
+      operationId: tenantSetAdoptedInvoiceNumber
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — set the number an adopted subscription is debited from
+      description: |
+        Sets the mobile-money number a subscription moved from an older
+        recurring arrangement is debited from today. The Direct Debit switch
+        link is texted to it and approved on it. A different number revokes
+        live switch links. No Idempotency-Key needed. Rate limit: 30 requests
+        per minute per application.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer_mobile_number]
+              properties:
+                customer_mobile_number:
+                  type: string
+                  description: 'A Ghanaian number, e.g. `0241234567` or `+233241234567`. Stored in `+233` form.'
+      responses:
+        '200':
+          description: Number set.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customer_mobile_number: { type: string, description: 'Masked to its last 3 digits.' }
+                  changed: { type: boolean, description: '`false` when the number was already set to this value.' }
+        '400':
+          description: '`invalid_request` — the body is not JSON, or `customer_mobile_number` is not a Ghanaian number.'
+        '404':
+          description: '`not_found` — subscription does not exist, belongs to a different application, or was not moved from an older recurring arrangement.'
+        '409':
+          description: '`adoption_not_live` — the arrangement has ended or the subscriber has already approved Direct Debit. Final.'
+        '429':
+          description: '`rate_limit_exceeded`.'
+
   /v1/sponsored-subscriptions:
     post:
       operationId: tenantBulkSponsorSubscriptions

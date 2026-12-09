@@ -208,6 +208,7 @@
               "api-reference/subscriptions-tenant/create-pay-link",
               "api-reference/subscriptions-tenant/create-direct-debit-switch-link",
               "api-reference/subscriptions-tenant/send-direct-debit-switch-link",
+              "api-reference/subscriptions-tenant/set-adopted-invoice-number",
               "api-reference/subscriptions-tenant/list-disputes",
               "api-reference/subscriptions-tenant/create-checkout-session",
               "api-reference/subscriptions-tenant/get-checkout-session",

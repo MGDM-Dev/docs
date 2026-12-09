@@ -9,7 +9,7 @@ Issues a switch link and texts it to the subscriber. The subscriber opens it and
 The link and who can switch are as described in [Create Direct Debit switch link](/api-reference/subscriptions-tenant/create-direct-debit-switch-link):
 
 - **A subscription that prompts the subscriber's phone at each renewal.** The text goes to the mobile-money number on file.
-- **A subscription moved from an older recurring mobile-money arrangement.** The text goes to the subscriber's mgPass phone number. Approval ends the old arrangement, and the next renewal is collected automatically.
+- **A subscription moved from an older recurring mobile-money arrangement.** The text goes to the number set with [Set adopted invoice number](/api-reference/subscriptions-tenant/set-adopted-invoice-number), or the subscriber's mgPass phone number when none is set. Approval ends the old arrangement, and the next renewal is collected automatically.
 
 Links last up to 7 days. Each send revokes the subscription's earlier links.
 

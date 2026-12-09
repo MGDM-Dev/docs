@@ -11,7 +11,7 @@ This endpoint returns the link for you to deliver in-app, by email or on WhatsAp
 Two kinds of subscription can switch, if they are `active` or `past_due` and not cancelling at period end:
 
 - **One that prompts the subscriber's phone at each renewal.** The approval is for the mobile-money number on file.
-- **One moved from an older recurring mobile-money arrangement** (an adopted recurring invoice). The approval is for the subscriber's mgPass phone number. Approval ends the old arrangement, and the next renewal is collected automatically. The arrangement's amount must equal the plan price.
+- **One moved from an older recurring mobile-money arrangement** (an adopted recurring invoice). The approval is for the number [set for the arrangement](/api-reference/subscriptions-tenant/set-adopted-invoice-number), or the subscriber's mgPass phone number when none is set. Approval ends the old arrangement, and the next renewal is collected automatically. The arrangement's amount must equal the plan price.
 
 Either way the number must be MTN or Telecel, and the plan must be in GHS. AirtelTigo numbers can't switch and keep their renewal prompts.
 
