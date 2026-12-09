@@ -1,0 +1,129 @@
+---
+title: "Preview plan change"
+description: "See what a plan change would charge and when it would take effect, without making it."
+api: "GET /v1/subscriptions/{id}/change-plan/preview"
+---
+
+Returns the quote [Change plan](/api-reference/subscriptions-tenant/change-plan) acts on, and changes nothing. Both use the same calculation, so the amount you show is the amount charged. When `refusal` is set, the change would be refused with that code, so you can hide the option from the preview alone.
+
+Amounts are minor units in the **current** plan's currency. A target plan in another currency still answers `200`, with `refusal: "currency_mismatch"` and `null` amounts.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 600 previews per subscription per minute, and 35,000 per minute across the [Application](/guides/applications).
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Query parameters
+
+<ParamField query="new_plan_id" type="string" required>
+  Target plan ID. Must belong to the calling Application.
+</ParamField>
+
+<ParamField query="end_trial" type="string">
+  Only `true` counts. Quotes ending a trial now and charging the new plan's price, with no credit. Without it, a trialing subscription keeps its trial and the new plan is charged when the trial ends.
+</ParamField>
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="effective" type="string">
+  When the change would take effect:
+  - `now` — the change is charged now and a new period starts on the new plan.
+  - `period_end` — it costs nothing now, so it is scheduled for the end of the current period.
+  - `trial_end` — the subscription keeps its trial, and the new plan is charged when the trial ends.
+</ResponseField>
+
+<ResponseField name="charge_amount" type="number | null">
+  What would be charged now: `max(0, new plan price − credit)`. `0` when the change is scheduled or waits for the trial end. `null` when `refusal` is `invalid_state`, `adopted_invoice_fixed_terms` or `currency_mismatch`.
+</ResponseField>
+
+<ResponseField name="credit" type="number | null">
+  The unused share of what was actually paid for the current period, less refunds. Never the list price. `0` when nothing was paid for this period, for example during a trial or on a sponsored or imported subscription. `null` whenever `charge_amount` is.
+</ResponseField>
+
+<ResponseField name="currency" type="string">
+  Always the current plan's currency.
+</ResponseField>
+
+<ResponseField name="effective_at" type="number">
+  Unix seconds. Now, the current period end, or the trial end, matching `effective`.
+</ResponseField>
+
+<ResponseField name="new_period_end" type="number | null">
+  Unix seconds. When the first period on the new plan would end: one plan interval after `effective_at`. `null` whenever `charge_amount` is.
+</ResponseField>
+
+<ResponseField name="rail" type="string">
+  How a charge would be collected:
+  - `card` — the card on file.
+  - `direct_debit` — the subscriber's approved mobile-money wallet, debited without a prompt. The change takes effect when the debit settles.
+  - `momo_prompt` — mobile money that prompts the subscriber each renewal. It cannot pay for a plan change.
+  - `none` — nothing on file.
+</ResponseField>
+
+<ResponseField name="refusal" type="string | null">
+  The code [Change plan](/api-reference/subscriptions-tenant/change-plan#errors) would answer, or `null` when it would succeed. One of `invalid_request`, `invalid_state`, `adopted_invoice_fixed_terms`, `currency_mismatch`, `upgrade_requires_card`, `upgrade_requires_direct_debit` or `plan_change_pending`.
+
+  Naming the current plan answers `invalid_request`, unless a change is scheduled. Then `refusal` is `null` with zero amounts: the change-plan call would clear the scheduled change.
+</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | `new_plan_id` is missing. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | The subscription doesn't exist or belongs to a different Application, or the plan isn't one of yours. |
+| 429 | `rate_limit_exceeded` | Over the per-subscription or Application read limit. Includes `Retry-After`, `X-RateLimit-Limit` and `X-RateLimit-Remaining`. |
+
+<CodeGroup>
+
+```bash curl
+curl "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/change-plan/preview?new_plan_id=plan_family_monthly" \
+  -H "X-API-Key: $SUBS_API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/change-plan/preview?new_plan_id=plan_family_monthly",
+  { headers: { "X-API-Key": subsApiKey } }
+);
+const quote = await res.json();
+if (quote.refusal) hidePlanChange(quote.refusal);
+```
+
+</CodeGroup>
+
+An upgrade halfway through a paid period:
+
+```json Response
+{
+  "effective":      "now",
+  "charge_amount":  5500,        // GHS 55.00 in pesewas
+  "credit":         2500,        // GHS 25.00 in pesewas
+  "currency":       "GHS",
+  "effective_at":   1800057600,
+  "new_period_end": 1802736000,
+  "rail":           "card",
+  "refusal":        null
+}
+```
+
+A cheaper plan early in the period, scheduled for the period end:
+
+```json Response
+{
+  "effective":      "period_end",
+  "charge_amount":  0,
+  "credit":         6666,        // GHS 66.66 in pesewas
+  "currency":       "GHS",
+  "effective_at":   1801353600,
+  "new_period_end": 1803772800,
+  "rail":           "direct_debit",
+  "refusal":        null
+}
+```

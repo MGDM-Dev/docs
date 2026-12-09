@@ -188,6 +188,11 @@ mgPass sends exactly these events. Nothing else arrives as a webhook.
 | `subscription.resumed` | A scheduled cancellation is taken back | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.expired` | A cancelled or sponsored subscription reaches its end | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `subscription.plan_changed` | The plan is changed | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.plan_change_scheduled` | A plan change is scheduled for the period end | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.plan_change_failed` | A Direct Debit plan-change debit fails | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.refund_updated` | A subscription charge refund is created or changes status | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.extended` | A subscription period is extended by days with no charge | [Subscription webhooks](/guides/subscriptions/webhooks) |
+| `subscription.dispute_updated` | A card dispute is opened or changes on a subscription charge | [Subscription webhooks](/guides/subscriptions/webhooks) |
 | `payment.succeeded` | Money moved on a one-off payment | [Payment events](#payment-events) |
 | `payment.failed` | A one-off payment charge was declined | [Payment events](#payment-events) |
 | `payment.abandoned` | A one-off payment expired or was cancelled while pending | [Payment events](#payment-events) |

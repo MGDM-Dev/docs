@@ -1,77 +1,135 @@
 ---
 title: "Change plan"
-description: "Move a subscription to a different plan on the same application."
+description: "Move a subscription to a different plan on the same Application."
 api: "POST /v1/subscriptions/{id}/change-plan"
 ---
 
-Switches the subscription to `new_plan_id`. Both plans must belong to the same application. The charge is **prorated** against unused time on the current plan: `charge_amount = max(0, new_plan.price − credit_for_unused_time)`.
+Moves the subscription to `new_plan_id`. Both plans must belong to the same [Application](/guides/applications) and share a currency. Money decides when the change happens, not which plan is "bigger":
 
-A plan change that costs money needs a card on file. When `charge_amount > 0`, the card is charged immediately. Without a card on file (for example a subscription paid by mobile money), the endpoint answers **400 `upgrade_requires_card`** and the plan does not change. A change that costs nothing — a cheaper plan, or a change during a trial that does not end the trial — still works without a card.
+- **A change that costs something now is immediate.** It charges `max(0, new plan price − credit)`, and a new period starts on the new plan.
+- **A change that costs nothing now is scheduled** for the end of the current period. The subscriber keeps what they paid for. At the period end the renewal switches the plan and charges the new plan's price. Until then the subscription shows it in [`pending_change`](/api-reference/subscriptions-tenant/list-subscriptions).
 
-Only `active` and `trialing` subscriptions can change plan. Any other status answers **400 `invalid_state`**.
+The credit is the unused share of what was actually paid for the current period, less refunds. It is never worked out from the list price. A period with nothing paid gives no credit, for example a trial or a sponsored or imported subscription. See [Plan changes](/guides/subscriptions/changes) for the math.
 
-There is no tenant-facing proration preview — the quote endpoint is portal-only. Show the user an estimate from the proration math in [Plan changes](/guides/subscriptions/changes) before committing.
+Call [Preview plan change](/api-reference/subscriptions-tenant/preview-plan-change) first. It returns the same quote, and its `refusal` is the code this endpoint would answer.
 
-Requires the `X-API-Key` header with a Subscriptions capability key.
+How a charge is collected:
+
+- **Card on file:** charged now. The plan switches once the charge succeeds; a declined card changes nothing.
+- **Direct Debit:** the subscriber has approved automatic mobile-money payments, so the debit goes out without a prompt and the endpoint answers `202`. The plan switches, and its new period starts, when the debit settles. A failed debit changes nothing and sends [`subscription.plan_change_failed`](/guides/subscriptions/webhooks).
+- **Mobile money that prompts each renewal:** cannot pay for a plan change, so it answers `400 upgrade_requires_direct_debit`. [Send a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) to move the subscriber to Direct Debit first.
+- **Nothing on file:** `400 upgrade_requires_card`.
+
+A new change replaces a scheduled one. Naming the current plan clears a scheduled change and answers `200` with `status: "unchanged"`; with nothing scheduled it is `400 invalid_request`. [Cancelling](/api-reference/subscriptions-tenant/cancel-subscription) also clears a pending change.
+
+A trialing subscription keeps its trial by default: the plan switches now, and the new plan's price is charged when the trial ends. Pass `end_trial: true` to end the trial now and charge the new plan's full price.
+
+Only `active` and `trialing` subscriptions can change plan.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per Application.
 
 ## Headers
 
 <ParamField header="Idempotency-Key" type="string">
-  Optional. Retries with the same key on the same subscription replay the first answer and charge once. The key is scoped per subscription: the same key on two different subscriptions processes both.
+  Optional. Retries with the same key on the same subscription replay the first answer, including a `202`, and charge once. The key is scoped per subscription: the same key on two different subscriptions processes both.
 </ParamField>
 
 ## Path parameters
 
 <ParamField path="id" type="string" required>
-  Subscription ID, e.g. `sub_xyz`.
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
 </ParamField>
 
 ## Body
 
 <ParamField body="new_plan_id" type="string" required>
-  Target plan ID. Must belong to the same application.
+  Target plan ID. Must belong to the same Application.
+</ParamField>
+
+<ParamField body="end_trial" type="boolean" default="false">
+  Only `true` counts. On a trialing subscription, ends the trial now and charges the new plan's price, with no credit. No effect on a subscription that is not trialing.
 </ParamField>
 
 ## Response
 
-`200 OK`.
+`chargeAmount`, `newPlan` and `trialPreserved` keep the camelCase names this endpoint has always used.
 
-<ResponseField name="chargeAmount" type="number">Amount actually charged in minor units (may be `0`).</ResponseField>
-<ResponseField name="newPlan" type="string">New plan ID.</ResponseField>
+### 200: changed or scheduled
+
+<ResponseField name="status" type="string">`changed` (the plan switched now) or `scheduled` (it switches at the period end).</ResponseField>
+<ResponseField name="chargeAmount" type="number">Charged now, in minor units. `0` for a scheduled change or a trial that is kept.</ResponseField>
+<ResponseField name="newPlan" type="string">The new plan's **name**, not its ID.</ResponseField>
+<ResponseField name="trialPreserved" type="boolean">`true` when a trialing subscription kept its trial.</ResponseField>
+<ResponseField name="effective_at" type="number">Unix seconds. Now, the period end for a scheduled change, or the trial end when the trial is kept.</ResponseField>
+<ResponseField name="payment_id" type="string | null">The charge's payment ID, or `null` when nothing was charged.</ResponseField>
+
+### 200: scheduled change cleared
+
+Sent when `new_plan_id` names the current plan and a change was scheduled.
+
+<ResponseField name="status" type="string">`unchanged`.</ResponseField>
+<ResponseField name="pending_plan_id" type="null">Always `null`.</ResponseField>
+
+### 202: Direct Debit debit sent
+
+<ResponseField name="status" type="string">`pending`. The plan switches when the debit settles. Meanwhile `pending_change.kind` is `awaiting_payment`.</ResponseField>
+<ResponseField name="payment_id" type="string">The upgrade debit's payment ID.</ResponseField>
+<ResponseField name="new_plan_id" type="string">The plan the subscription moves to on settlement.</ResponseField>
 
 ## Errors
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_request` | Missing `new_plan_id`, or `new_plan_id` is the current plan. |
+| 400 | `invalid_request` | `new_plan_id` is missing, or it names the current plan and no change is scheduled. |
 | 400 | `invalid_state` | Subscription status is not `active` or `trialing`. |
-| 400 | `upgrade_requires_card` | `charge_amount > 0` and no card is on file. A plan change that costs money needs a card on file. |
-| 400 | `adopted_invoice_fixed_terms` | The subscription is billed by an adopted recurring invoice with fixed terms. Cancel it and subscribe again instead. |
+| 400 | `currency_mismatch` | The plans have different currencies. Cancel and start a new subscription on the new plan. |
+| 400 | `upgrade_requires_card` | The change costs money and nothing is on file to charge. |
+| 400 | `upgrade_requires_direct_debit` | The change costs money and the subscription pays by mobile money without Direct Debit, so each renewal prompts the subscriber. Also answered when a Direct Debit subscription's plan is not in GHS. |
+| 400 | `adopted_invoice_fixed_terms` | The subscription is billed by an adopted recurring invoice with fixed terms. Move it to Direct Debit with a [switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) first, or cancel it and subscribe again. |
+| 400 | `change_failed` | The card was declined or the debit could not be sent. The plan did not change. |
 | 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
-| 404 | `not_found` | Subscription not found, or new plan belongs to a different application. |
+| 404 | `not_found` | Subscription not found, or the new plan belongs to a different Application. |
+| 409 | `plan_change_pending` | A Direct Debit plan change for this subscription is still settling, or another mobile-money charge for it is in flight. Try again once it settles. |
+| 409 | `idempotency_key_conflict` | The `Idempotency-Key` was already used on this subscription with a different body. |
+| 429 | `rate_limit_exceeded` | More than 30 requests in a minute. |
 
 <CodeGroup>
 
 ```bash curl
-curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_xyz/change-plan" \
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/change-plan" \
   -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Idempotency-Key: change-sub-01HXR7Q2ZK-family" \
   -H "Content-Type: application/json" \
-  -d '{ "new_plan_id": "plan_pro_annual" }'
+  -d '{ "new_plan_id": "plan_family_monthly" }'
 ```
 
 ```typescript TypeScript
 const res = await fetch(
-  "https://auth.mgpass.net/v1/subscriptions/sub_xyz/change-plan",
+  "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/change-plan",
   {
     method: "POST",
     headers: {
       "X-API-Key": subsApiKey,
+      "Idempotency-Key": "change-sub-01HXR7Q2ZK-family",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ new_plan_id: "plan_pro_annual" }),
+    body: JSON.stringify({ new_plan_id: "plan_family_monthly" }),
   }
 );
-const { chargeAmount, newPlan } = await res.json();
+const result = await res.json();
+// 200: result.status is "changed", "scheduled" or "unchanged"
+// 202: result.status is "pending"; wait for subscription.plan_changed
 ```
 
 </CodeGroup>
+
+```json Response
+{
+  "chargeAmount":   5500,        // GHS 55.00 in pesewas
+  "newPlan":        "Family Monthly",
+  "trialPreserved": false,
+  "status":         "changed",
+  "effective_at":   1800057600,
+  "payment_id":     "pay_01HXR9P4M7Q"
+}
+```

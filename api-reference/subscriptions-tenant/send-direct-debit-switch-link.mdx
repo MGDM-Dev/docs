@@ -1,0 +1,110 @@
+---
+title: "Send Direct Debit switch link"
+description: "Text a mobile-money subscriber a link to move to automatic payments."
+api: "POST /v1/subscriptions/{id}/direct-debit-switch-link/send"
+---
+
+Issues a switch link and texts it to the subscriber. The subscriber opens it and approves automatic payments once on their phone. Nothing is charged at approval, and the plan, period and billing date stay the same. From the next renewal, or the next retry when the subscription is `past_due`, payments are collected without a prompt.
+
+The link and who can switch are as described in [Create Direct Debit switch link](/api-reference/subscriptions-tenant/create-direct-debit-switch-link):
+
+- **A subscription that prompts the subscriber's phone at each renewal.** The text goes to the mobile-money number on file.
+- **A subscription moved from an older recurring mobile-money arrangement.** The text goes to the subscriber's mgPass phone number. Approval ends the old arrangement, and the next renewal is collected automatically.
+
+Links last up to 7 days. Each send revokes the subscription's earlier links.
+
+Each subscription can be texted once per 24 hours. A refused subscription or a failed text doesn't use up the day's text, and a refused resend leaves the earlier link as it was. A sandbox subscriber's text lands in the sandbox inbox in the developer console, never on a phone.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per [Application](/guides/applications).
+
+## Headers
+
+<ParamField header="Idempotency-Key" type="string" required>
+  Required. Scoped per subscription. Without it, a blind retry after a timeout would revoke the link the first attempt texted and use up the day's text. A `502` or `429` answer is not stored, so retry on the same key.
+</ParamField>
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Body
+
+None.
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="sent" type="boolean">Always `true`.</ResponseField>
+
+<ResponseField name="expires_at" type="number">Unix seconds. When the texted link stops working.</ResponseField>
+
+<ResponseField name="to" type="string">The number texted, masked to its last 3 digits, e.g. `*** *** 123`.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `idempotency_key_required` | The `Idempotency-Key` header is missing. |
+| 400 | `invalid_idempotency_key` | The key is not 1–255 printable ASCII characters. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different Application. |
+| 409 | `switch_unavailable` | The subscription can't switch now. `details.reason` says why; see the table below. |
+| 409 | `idempotency_key_conflict` | The `Idempotency-Key` was already used on this subscription for a different request. |
+| 429 | `switch_link_recently_sent` | A switch link was already texted for this subscription in the last 24 hours. Also answered when the limit can't be checked. |
+| 429 | `rate_limit_exceeded` | More than 30 requests in a minute. |
+| 502 | `sms_send_failed` | The text could not be sent. The day's text was not used up: retry on the same key. |
+
+`details.reason` on `switch_unavailable`:
+
+| Reason | When |
+|--------|------|
+| `not_eligible` | The subscription isn't `active` or `past_due`, is cancelling at period end, or doesn't pay by mobile-money prompts or an adopted recurring invoice. Card, sponsored, trialing and Direct Debit subscriptions land here. So does an adopted invoice whose switch has already started. |
+| `network_unavailable` | The number on file isn't MTN or Telecel, or can't be read. |
+| `currency_not_supported` | The plan isn't in GHS. |
+| `direct_debit_unavailable` | Direct Debit isn't available for your Application right now. |
+| `plan_missing` | The subscription's plan no longer exists. |
+| `app_missing` | The subscription's Application no longer exists. |
+| `amount_mismatch` | Adopted invoices only: the invoice's amount or currency differs from the plan's. Contact support to switch it. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/direct-debit-switch-link/send" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Idempotency-Key: ddswitch-sub-01HXR7Q2ZK"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/direct-debit-switch-link/send",
+  {
+    method: "POST",
+    headers: {
+      "X-API-Key": subsApiKey,
+      "Idempotency-Key": "ddswitch-sub-01HXR7Q2ZK",
+    },
+  }
+);
+const { sent, expires_at, to } = await res.json();
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "sent":       true,
+  "expires_at": 1800576000,
+  "to":         "*** *** 123"
+}
+```
+
+```json 409 switch_unavailable
+{
+  "error":   "switch_unavailable",
+  "message": "Automatic payments are not available for this subscription’s phone number.",
+  "details": { "reason": "network_unavailable" }
+}
+```

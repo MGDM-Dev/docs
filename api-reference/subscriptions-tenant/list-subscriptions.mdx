@@ -34,6 +34,15 @@ Requires the `X-API-Key` header with a Subscriptions capability key.
     <ResponseField name="cancelled_at" type="number">Unix epoch seconds when cancelled.</ResponseField>
     <ResponseField name="payment_provider" type="string">`paystack` or `hubtel`.</ResponseField>
     <ResponseField name="payment_method" type="string">How the subscription renews: `mobile_money`, `card`, or `null` when nothing is on file (a sponsored subscription, for example). The card or wallet itself is never returned.</ResponseField>
+    <ResponseField name="pending_change" type="object | null">
+      A [plan change](/api-reference/subscriptions-tenant/change-plan) waiting to take effect, or `null`. Cancelling clears it.
+      <Expandable title="pending_change">
+        <ResponseField name="kind" type="string">`scheduled`: a change that cost nothing now, applied at the period end. `awaiting_payment`: a Direct Debit plan change whose debit has not settled.</ResponseField>
+        <ResponseField name="new_plan_id" type="string">The plan the subscription moves to.</ResponseField>
+        <ResponseField name="effective_at" type="number">`scheduled` only. Unix seconds: the current period end.</ResponseField>
+        <ResponseField name="payment_id" type="string">`awaiting_payment` only. The debit's payment ID.</ResponseField>
+      </Expandable>
+    </ResponseField>
     <ResponseField name="promo_code_id" type="string">Attached promo code.</ResponseField>
     <ResponseField name="sponsored" type="number">`1` if sponsored.</ResponseField>
     <ResponseField name="retry_count" type="number">Failed renewal attempts in the current cycle.</ResponseField>

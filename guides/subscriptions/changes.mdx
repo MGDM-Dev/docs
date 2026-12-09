@@ -1,154 +1,108 @@
 ---
 title: "Plan changes"
-description: "Upgrades, downgrades, and the proration math behind plan changes."
+description: "Upgrades, downgrades, the credit for unused time, and when a change takes effect."
 sidebarTitle: "Plan changes"
 ---
 
-A plan change moves an active subscription onto a different plan mid-period. The engine prorates unused time on the current plan as a credit, charges the new plan's price, and resets the period boundary to "now".
+A plan change moves an `active` or `trialing` subscription onto another plan of the same [Application](/guides/applications), in the same currency. Money decides when it happens, not plan names: a change that costs something now is immediate, and a change that costs nothing now waits for the period end.
 
-## Preview before commit
+## Preview, then change
 
-The user previews and confirms a plan change in the [account portal](https://mgpass.net) — the preview and change-plan endpoints are portal-only and refuse other apps. The preview returns the full breakdown so the user sees exactly what they'll be charged.
+1. Call [Preview plan change](/api-reference/subscriptions-tenant/preview-plan-change) with the target plan. It returns the charge, the credit, when the change takes effect, how it would be paid, and a `refusal` code when it would be refused.
+2. Show the subscriber the amount, or hide the option when `refusal` is set.
+3. Call [Change plan](/api-reference/subscriptions-tenant/change-plan). Pass an `Idempotency-Key` so a retry charges once.
 
-### Response
-
-<ResponseField name="current_plan" type="object">
-  Plan the subscription is currently on, with `id`, `slug`, `name`, `price`, `currency`, `interval`.
-</ResponseField>
-
-<ResponseField name="new_plan" type="object">
-  Target plan, same shape.
-</ResponseField>
-
-<ResponseField name="credit_minor" type="number">
-  Unused-time credit from the current plan, in minor units. Calculated as `(seconds_left / period_seconds) * current_plan.price`, rounded down.
-</ResponseField>
-
-<ResponseField name="new_charge_minor" type="number">
-  Full price of the new plan for one fresh period, in minor units.
-</ResponseField>
-
-<ResponseField name="net_charge_minor" type="number">
-  `max(0, new_charge_minor - credit_minor)`. This is what the user's card will be charged on commit.
-</ResponseField>
-
-<ResponseField name="currency" type="string">
-  `GHS` or `USD`. Both plans must share a currency — see the [cross-currency rule](#cross-currency-changes).
-</ResponseField>
-
-<ResponseField name="new_period_start" type="string">
-  ISO timestamp. Always "now" — upgrades reset the period.
-</ResponseField>
-
-<ResponseField name="new_period_end" type="string">
-  ISO timestamp at `new_period_start + new_plan.interval`.
-</ResponseField>
-
-<ResponseField name="breakdown" type="array">
-  Line items suitable for direct rendering, e.g.:
-
-  ```json
-  [
-    { "label": "Pro Monthly (unused 18 days)",  "amount_minor": -3000 },
-    { "label": "Premium Monthly (new period)",  "amount_minor":  8000 },
-    { "label": "Net charge",                    "amount_minor":  5000 }
-  ]
-  ```
-</ResponseField>
-
-### Committing from your server
-
-To move a subscriber yourself, call the tenant endpoint with your Subscriptions capability key. The charge is prorated automatically — see [Change plan](/api-reference/subscriptions-tenant/change-plan). Pass an `Idempotency-Key` header to make retries safe: the key is scoped per subscription, so the same key on the same subscription replays the first answer and charges once.
+Both calls use the same calculation, so the previewed amount is the amount charged. Subscribers can also change plan themselves in the [account portal](https://mgpass.net), which uses the same calculation.
 
 ```typescript
-await fetch(`https://auth.mgpass.net/v1/subscriptions/${id}/change-plan`, {
-  method: "POST",
-  headers: {
-    "X-API-Key": subsApiKey,
-    "Content-Type": "application/json",
-  },
-  body: JSON.stringify({ new_plan_id: "pln_yyy" }),
-});
-```
+const base = `https://auth.mgpass.net/v1/subscriptions/${subscriptionId}`;
+const headers = { "X-API-Key": subsApiKey };
 
-## The proration math
+const quote = await fetch(
+  `${base}/change-plan/preview?new_plan_id=plan_family_monthly`,
+  { headers }
+).then((r) => r.json());
 
-The credit formula is straightforward time-pro-rate:
-
-```
-seconds_left   = current_period_end - now
-period_seconds = current_period_end - current_period_start
-credit_minor   = floor((seconds_left / period_seconds) * current_plan.price)
-```
-
-Then:
-
-```
-net_charge_minor = max(0, new_plan.price - credit_minor)
-```
-
-A few worked examples on a monthly plan priced at 50.00 GHS (`5000`) upgrading to 80.00 GHS (`8000`), in a 30-day month:
-
-| Days into period | Credit | New charge | Net charge |
-|---|---|---|---|
-| 1 (29 days left) | 4833 | 8000 | 3167 |
-| 15 (15 days left) | 2500 | 8000 | 5500 |
-| 29 (1 day left) | 166 | 8000 | 7834 |
-
-## Period reset on upgrade
-
-Upgrades reset `current_period_start` to "now" and start a fresh calendar period on the new plan: `current_period_end` becomes one calendar interval after now, so a monthly upgrade on the 7th renews on the 7th. The user's renewal cadence moves with them. This is intentional — billing on a per-plan basis is simpler than carrying forward a partial period at a new price.
-
-The scheduled renewal timer is rewritten to the new period end as part of the change.
-
-## When credit exceeds the new charge
-
-If `credit_minor > new_charge_minor` (e.g. downgrading mid-period), `net_charge_minor` is clamped to 0. **The leftover credit is forfeited** — no charge fires, but the user doesn't get a refund and the balance doesn't roll forward to the next renewal.
-
-<Warning>
-  This is a known limitation. There's no credit-bank or balance-carryforward in the engine today. Operators that need to refund the unused portion should issue a manual refund through the payment provider against the most recent payment on the subscription.
-
-  A future iteration may add a credit-bank to carry forward — track the [PRD §14](https://docs.mgpass.net) for status.
-</Warning>
-
-The portal surfaces this in its confirmation screen when the preview shows `net_charge_minor === 0` with `credit_minor > new_charge_minor`.
-
-## Cross-currency changes
-
-Both plans must share a currency. A preview returns 400 `currency_mismatch` when the plans differ (`GHS` to `USD`, or vice versa). To switch currencies, cancel the existing subscription and create a new one through checkout — the user picks the new plan and pays from scratch with no proration.
-
-## Upgrades need a card on file
-
-A plan change that costs money needs a card on file. When the prorated charge is above zero and the subscription has no card (for example it is paid by mobile money), the commit is rejected with 400 `upgrade_requires_card` and the plan does not change. A change that costs nothing — a cheaper plan, or a change during a trial that does not end the trial — still goes through without a card. The [account portal](https://mgpass.net) plan change returns the same `upgrade_requires_card` code.
-
-Only `active` and `trialing` subscriptions can change plan. Any other status answers 400 `invalid_state`.
-
-## Same-plan changes
-
-Posting `change-plan` with the user's current `plan_id` is rejected with 400 `invalid_request`. Use this as a sanity check; the UI should disable the "upgrade" button when the target equals the current plan.
-
-If you want to bump an existing subscriber to a new price on the same conceptual product, the cleanest path is to make a new plan (e.g. `pro_monthly_v2`) and run a plan change to it. See [Plans → Updating plans](/guides/subscriptions/plans#updating-plans) for why.
-
-## Webhook
-
-A successful plan change fires `subscription.plan_changed` with:
-
-```json
-{
-  "event_type": "subscription.plan_changed",
-  "data": {
-    "subscription_id":  "sub_01HXR7Q2ZK",
-    "user_id":          "usr_abc123",
-    "previous_plan_id": "plan_pro_monthly",
-    "new_plan_id":      "plan_family_monthly",
-    "charge_amount":    5500,        // GHS 55.00 in pesewas
-    "amount":           5500,        // GHS 55.00 in pesewas
-    "currency":         "GHS",
-    "application_id":   "app_3news",
-    "trial_preserved":  false,
-    "payment_id":       "pay_01HXR3M4K2"
-  }
+if (!quote.refusal) {
+  await fetch(`${base}/change-plan`, {
+    method: "POST",
+    headers: {
+      ...headers,
+      "Idempotency-Key": `change-${subscriptionId}-plan_family_monthly`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ new_plan_id: "plan_family_monthly" }),
+  });
 }
 ```
 
-See [Subscription webhooks → Naming](/guides/subscriptions/webhooks) for why this event is `plan_changed` rather than `upgraded` or `downgraded`.
+## The credit
+
+The credit is the unused share of what was actually **paid** for the current period. It is never worked out from the list price.
+
+```
+paid    = succeeded charges for the current period − refunds against them
+credit  = floor(seconds_left / period_seconds × paid)
+charge  = max(0, new_plan.price − credit)
+```
+
+A period with nothing paid gives no credit, for example on a sponsored or imported subscription. A move to any paid plan is then charged in full, now. A subscriber who paid half price for the period through a [promo code](/guides/subscriptions/checkout#promo-codes) gets half the credit.
+
+All amounts are in minor units of the current plan's currency.
+
+## When the change takes effect
+
+| Charge now | Takes effect | What happens |
+|---|---|---|
+| More than 0 | Now | The charge is collected, and a new period starts on the new plan from now. Your renewal date moves with it. |
+| 0 | At the period end | The subscriber keeps what they paid for. The subscription shows the change in `pending_change` with `kind: "scheduled"`. At the period end the renewal switches the plan, then charges the new plan's price. |
+
+Worked examples on a 30-day period, in GHS:
+
+| Paid this period | Move to | Days left | Credit | Charge now | Takes effect |
+|---|---|---|---|---|---|
+| 5000 | 8000 | 15 | 2500 | 5500 | Now |
+| 2500 (promo) | 8000 | 15 | 1250 | 6750 | Now |
+| 8000 | 5000 | 25 | 6666 | 0 | At the period end |
+| 8000 | 5000 | 5 | 1333 | 3667 | Now |
+
+A cheaper plan late in the period can cost something now: the credit left is smaller than the new plan's price, so the change is charged and a new period starts. Nothing is forfeited either way. A change that would leave credit over waits for the period end instead of charging.
+
+A new change replaces a scheduled one. Changing to the current plan clears a scheduled change. [Cancelling](/api-reference/subscriptions-tenant/cancel-subscription) the subscription clears it too.
+
+## How the charge is paid
+
+| How the subscription pays | A change that costs something now |
+|---|---|
+| Card | Charged now. The plan switches once the charge succeeds; a decline changes nothing. |
+| Direct Debit (MTN or Telecel mobile money, approved once) | Debited without a prompt. Change plan answers `202`, and `pending_change.kind` is `awaiting_payment`. The plan switches, and its new period starts, when the debit settles. A failed debit changes nothing and sends `subscription.plan_change_failed`. Another change waits with `409 plan_change_pending` until it settles. |
+| Mobile money that prompts each renewal | Refused with `upgrade_requires_direct_debit`. [Send a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) to move the subscriber to Direct Debit first. |
+| Nothing on file | Refused with `upgrade_requires_card`. |
+
+A change that costs nothing now is scheduled whatever the payment method.
+
+## Trials
+
+A trialing subscription keeps its trial by default. The plan switches now, and the new plan's price is charged when the trial ends. The preview reports `effective: "trial_end"`.
+
+Pass `end_trial: true` to end the trial now. A trial paid nothing, so there is no credit: the new plan's full price is charged now and a new period starts.
+
+## Refusals
+
+Every refusal is a code the preview returns in `refusal`, so you can decide from the preview alone. See [Change plan → Errors](/api-reference/subscriptions-tenant/change-plan#errors) for the full list.
+
+- `currency_mismatch`: the plans differ in currency. The preview still answers `200`, with `null` amounts. To move currencies, cancel and start a new subscription through checkout.
+- `adopted_invoice_fixed_terms`: the subscription is billed by an adopted recurring invoice. Move it to Direct Debit with a [switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) first.
+- `invalid_request`: the target is the current plan and nothing is scheduled.
+
+To move existing subscribers to a new price for the same product, create a new plan (for example `plan_pro_monthly_v2`) and change them to it. See [Plans → Updating plans](/guides/subscriptions/plans#updating-plans).
+
+## Webhooks
+
+| Event | When |
+|---|---|
+| `subscription.plan_changed` | The plan switched. `effective` is `now` for a change made at the request or when a Direct Debit debit settles, and `period_end` for a scheduled change applied at renewal. |
+| `subscription.plan_change_scheduled` | A change that costs nothing now was scheduled for the period end. |
+| `subscription.plan_change_failed` | A Direct Debit plan-change debit failed. The subscription stays on its plan. |
+
+Payloads are in [Subscription webhooks](/guides/subscriptions/webhooks).

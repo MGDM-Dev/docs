@@ -1,0 +1,67 @@
+---
+title: "Create Direct Debit switch link"
+description: "Get a link that moves a mobile-money subscriber to automatic payments."
+api: "POST /v1/subscriptions/{id}/direct-debit-switch-link"
+---
+
+Issues a link that moves the subscription to Direct Debit. The subscriber opens it and approves automatic payments once on their phone, for the number already on file. The page shows that number masked and offers no way to change it. Nothing is charged at approval, and the plan, period and billing date stay the same. From the next renewal, or the next retry when the subscription is `past_due`, payments are collected without a prompt.
+
+This endpoint returns the link for you to deliver in-app, by email or on WhatsApp. To have mgPass text it, use [Send Direct Debit switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link).
+
+Two kinds of subscription can switch, if they are `active` or `past_due` and not cancelling at period end:
+
+- **One that prompts the subscriber's phone at each renewal.** The approval is for the mobile-money number on file.
+- **One moved from an older recurring mobile-money arrangement** (an adopted recurring invoice). The approval is for the subscriber's mgPass phone number. Approval ends the old arrangement, and the next renewal is collected automatically. The arrangement's amount must equal the plan price.
+
+Either way the number must be MTN or Telecel, and the plan must be in GHS. AirtelTigo numbers can't switch and keep their renewal prompts.
+
+Each new link revokes the subscription's earlier ones, and a link works once. It expires after at most 7 days. `expires_at` is the earlier of 7 days from now and the date the subscription would be cancelled for non-payment, and never less than an hour away. No webhook fires when the subscriber approves.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per [Application](/guides/applications). No body.
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Response
+
+`201 Created`.
+
+<ResponseField name="url" type="string">The switch link, `https://pay.mgpass.net/s/<token>`.</ResponseField>
+
+<ResponseField name="expires_at" type="number">Unix seconds. When the link stops working.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist or belongs to a different Application. |
+| 409 | `switch_unavailable` | The subscription can't switch now. This endpoint gives the reason in `message` only, with no `details`. [Send Direct Debit switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link#errors) lists the reasons and returns them as `details.reason`. |
+| 429 | `rate_limit_exceeded` | More than 30 requests in a minute. |
+
+<CodeGroup>
+
+```bash curl
+curl -X POST "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/direct-debit-switch-link" \
+  -H "X-API-Key: $SUBS_API_KEY"
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/direct-debit-switch-link",
+  { method: "POST", headers: { "X-API-Key": subsApiKey } }
+);
+const { url, expires_at } = await res.json();
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "url":        "https://pay.mgpass.net/s/q3Zr8VtLx0aWm1Kc9PbE2w",
+  "expires_at": 1800576000
+}
+```

@@ -104,7 +104,7 @@ Cross-link aggressively. The first mention of a concept on any page should link 
 ## Content boundaries
 
 - Document **shipped** behavior. The Subscriptions Engine ships Phases 1, 2, and 3 (plans, billing, entitlements, promo codes, trials, seats, notifications, webhooks, embed widget, sponsored subs, multi-currency, upgrade proration preview).
-- Mobile-money subscription renewals are **shipped**: new MTN and Telecel subscribers on GHS plans approve once at checkout and renew by Direct Debit with no prompt per renewal; every other mobile-money renewal prompts the subscriber's handset, on every plan interval, annual included. Direct Debit is live — document it.
+- Mobile-money subscription renewals are **shipped**: MTN and Telecel subscribers on GHS plans approve once (at checkout, or later from a Direct Debit switch link) and renew by Direct Debit with no prompt per renewal; AirtelTigo renewals, and MTN and Telecel subscriptions that haven't switched, prompt the subscriber's handset on every plan interval, annual included. Direct Debit is live — document it.
 - **Admin console internals** (screen-by-screen walkthroughs of admin.mgpass.net) belong in the admin runbook, not here. Document admin **API endpoints** freely.
 - **Internal D1 schema** belongs in the platform repo's `CLAUDE.md`. This site describes the API contract, not the database.
 - **Auth methods on the API** — three of them, document the right one per endpoint:

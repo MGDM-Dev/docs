@@ -23,7 +23,7 @@ Every subscription event has the same outer shape — four top-level keys, nothi
 
 `amount` is in minor units (pesewas or cents) and always ships with `currency`. See [Multi-currency](/guides/subscriptions/currency). `payment_id` is the mgPass payment id (`pay_…`) of the charge the event is about — it is `null`, never absent, when nothing was charged.
 
-Fields that never appear in any subscription event's `data`: `plan_slug`, `trial_days`, `current_period_start`, `current_period_end`, `reason`, `renewal_attempt`. No subscription event carries an email, phone, or name.
+Fields that never appear in any subscription event's `data`: `plan_slug`, `trial_days`, `renewal_attempt`. No subscription event carries an email, phone, or name.
 
 <Warning>
   A paid checkout sends **only** `subscription.created`, with `status:
@@ -294,7 +294,7 @@ Treat it as a cleanup signal: deactivate any user-facing OAuth login for this ap
 
 ### `subscription.plan_changed`
 
-Fires after a successful [plan change](/guides/subscriptions/changes) — upgrade or downgrade.
+Fires when a subscription switches plan — see [Plan changes](/guides/subscriptions/changes).
 
 ```json
 {
@@ -309,12 +309,58 @@ Fires after a successful [plan change](/guides/subscriptions/changes) — upgrad
     "currency":         "GHS",
     "application_id":   "app_3news",
     "trial_preserved":  false,
-    "payment_id":       "pay_01HXR9P4M"
+    "payment_id":       "pay_01HXR9P4M",
+    "effective":        "now"
   }
 }
 ```
 
 `charge_amount` equals `amount`. `payment_id` is null when nothing was charged.
+
+`effective` says how the change landed:
+
+- `now` — at the request, or when a Direct Debit plan-change debit settled. `amount` is what was charged for it.
+- `period_end` — a scheduled change, applied by the renewal at the period end. `amount` is the new plan's price, which that renewal then charges: `payment_id` is `null` here, and the charge arrives on `subscription.renewed` (or `subscription.payment_failed`).
+
+### `subscription.plan_change_scheduled`
+
+Fires when a plan change that costs nothing now is scheduled for the period end. `subscription.plan_changed` follows when it applies. A cancellation, or a change back to the current plan, clears it without another event.
+
+```json
+{
+  "event_type": "subscription.plan_change_scheduled",
+  "data": {
+    "subscription_id":  "sub_01HXR7Q2ZK",
+    "user_id":          "usr_abc123",
+    "application_id":   "app_3news",
+    "previous_plan_id": "plan_family_monthly",
+    "new_plan_id":      "plan_pro_monthly",
+    "effective_at":     1801353600
+  }
+}
+```
+
+`effective_at` is the current period end, in Unix seconds.
+
+### `subscription.plan_change_failed`
+
+Fires when a Direct Debit plan-change debit fails. The subscription stays on its plan and its status doesn't change. There is no retry: call [Change plan](/api-reference/subscriptions-tenant/change-plan) again to try once more.
+
+```json
+{
+  "event_type": "subscription.plan_change_failed",
+  "data": {
+    "subscription_id": "sub_01HXR7Q2ZK",
+    "user_id":         "usr_abc123",
+    "application_id":  "app_3news",
+    "new_plan_id":     "plan_family_monthly",
+    "payment_id":      "pay_01HXR9P4M7Q",
+    "reason":          "MoMo charge rejected"
+  }
+}
+```
+
+`reason` is free text for your logs. Don't parse it.
 
 #### Why `plan_changed` and not `upgraded` / `downgraded`?
 
@@ -435,7 +481,10 @@ An Application that missed this event replays from [`GET /v1/disputes`](/api-ref
 | Scheduled cancellation taken back (API or portal) | `subscription.resumed` |
 | Grace period expires while unpaid | `subscription.cancelled` |
 | Cancelled sub reaches period end | `subscription.expired` |
-| Plan change committed | `subscription.plan_changed` |
+| Plan change that costs something now, charged (Direct Debit: when the debit settles) | `subscription.plan_changed` (`effective: "now"`) |
+| Plan change that costs nothing now | `subscription.plan_change_scheduled`, then `subscription.plan_changed` (`effective: "period_end"`) and `subscription.renewed` at the period end |
+| Trialing subscription changes plan and keeps its trial | `subscription.plan_changed` (`effective: "now"`, `trial_preserved: true`) |
+| Direct Debit plan-change debit fails | `subscription.plan_change_failed` |
 | Charge refund recorded, completed, or changed status | `subscription.refund_updated` |
 | Subscription extended by days | `subscription.extended` |
 | Card dispute opened or changed on a subscription charge | `subscription.dispute_updated` |
