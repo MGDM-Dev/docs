@@ -156,7 +156,7 @@ To give time instead of money, [extend the subscription](/api-reference/subscrip
 
 To collect from a subscriber who can pay but has not, [text them a pay link](/api-reference/subscriptions-tenant/create-pay-link). It suits `past_due` subscribers (and `active` ones already due) on the prompted mobile-money path: one tap sends the approval prompt to their phone. Each subscription can be texted once per 24 hours.
 
-To stop the prompts altogether, [text a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link). An MTN or Telecel subscriber on a GHS plan, paying by prompt or by an adopted recurring invoice, approves Direct Debit once on their phone. Nothing is charged at approval, and the next renewal is collected with no prompt. The link lasts up to 7 days, and each subscription can be texted once per 24 hours.
+To stop the prompts altogether, [text a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link). An MTN or Telecel subscriber on a GHS plan, paying by prompt or by an adopted recurring invoice, approves Direct Debit once on their phone. For an adopted subscription, the link is texted to the number set with [Set adopted invoice number](/api-reference/subscriptions-tenant/set-adopted-invoice-number), or the account's phone when none is set. Nothing is charged at approval, and the next renewal is collected with no prompt. The link lasts up to 7 days, and each subscription can be texted once per 24 hours.
 
 ## What's next
 

@@ -1,0 +1,85 @@
+---
+title: "Set adopted invoice number"
+description: "Set the mobile-money number a moved subscription is debited from today."
+api: "PUT /v1/subscriptions/{id}/adopted-invoice/customer-mobile-number"
+---
+
+Sets the mobile-money number that a subscription moved from an older recurring mobile-money arrangement is debited from today. The [Direct Debit switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) is texted to this number, and the subscriber approves automatic payments on it. Without it, the link goes to the subscriber's mgPass phone number, which many moved subscribers don't have.
+
+A different number revokes the subscription's live switch links, so a link texted to the old number stops working. The same number changes nothing.
+
+Any Ghanaian number is stored, but only MTN and Telecel numbers can switch. With an AirtelTigo number the subscription stays on its existing arrangement, and [sending a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) answers `switch_unavailable` with `network_unavailable`.
+
+A number can carry only one subscriber's live Direct Debit approval. If another subscriber has approved on it, or is approving, this subscriber's approval is refused on the link page and their subscription stays on its existing arrangement.
+
+Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per [Application](/guides/applications). No `Idempotency-Key` is needed: sending the same body again stores the same number.
+
+## Path parameters
+
+<ParamField path="id" type="string" required>
+  Subscription ID, e.g. `sub_01HXR7Q2ZK`.
+</ParamField>
+
+## Body
+
+<ParamField body="customer_mobile_number" type="string" required>
+  The number the existing arrangement debits. Accepted as `0241234567`, `241234567`, `233241234567`, `+233241234567` or `00233241234567`. Spaces, dashes, dots and brackets are ignored. Stored as `+233241234567`.
+</ParamField>
+
+## Response
+
+`200 OK`.
+
+<ResponseField name="customer_mobile_number" type="string">The number, masked to its last 3 digits, e.g. `*** *** 567`.</ResponseField>
+
+<ResponseField name="changed" type="boolean">`false` when the number was already set to this value. Nothing is revoked.</ResponseField>
+
+## Errors
+
+| Status | Code | When |
+|--------|------|------|
+| 400 | `invalid_request` | The body isn't JSON, or `customer_mobile_number` is missing or isn't a Ghanaian number. |
+| 401 | `unauthorized` | Missing or invalid `X-API-Key`. |
+| 404 | `not_found` | Subscription doesn't exist, belongs to a different Application, or wasn't moved from an older recurring arrangement. |
+| 409 | `adoption_not_live` | The existing arrangement has ended, or the subscriber has started or finished approving Direct Debit. This is final: don't retry. |
+| 429 | `rate_limit_exceeded` | More than 30 requests in a minute. |
+
+<CodeGroup>
+
+```bash curl
+curl -X PUT "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/adopted-invoice/customer-mobile-number" \
+  -H "X-API-Key: $SUBS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "customer_mobile_number": "0241234567" }'
+```
+
+```typescript TypeScript
+const res = await fetch(
+  "https://auth.mgpass.net/v1/subscriptions/sub_01HXR7Q2ZK/adopted-invoice/customer-mobile-number",
+  {
+    method: "PUT",
+    headers: {
+      "X-API-Key": subsApiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ customer_mobile_number: "0241234567" }),
+  }
+);
+const { customer_mobile_number, changed } = await res.json();
+```
+
+</CodeGroup>
+
+```json Response
+{
+  "customer_mobile_number": "*** *** 567",
+  "changed":                true
+}
+```
+
+```json 409 adoption_not_live
+{
+  "error":   "adoption_not_live",
+  "message": "This invoice is no longer live: its number cannot be changed"
+}
+```
