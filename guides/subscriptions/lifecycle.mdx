@@ -89,7 +89,7 @@ On a subscription that renews by handset prompt, renewal and payment-failed mess
 
 ### Adopted recurring invoices
 
-A subscription can be billed by a recurring invoice that already exists outside mgPass. Adopting one onto a subscription sends [`subscription.created`](/guides/subscriptions/webhooks) with `status: "active"`, the plan amount and currency, and `payment_id: null`. Adopted subscriptions have fixed terms: resume, plan change, and reactivation answer 400 `adopted_invoice_fixed_terms`, and cancel answers 503 `adopted_invoice_cancel_pending` when the invoice could not be cancelled — the subscription is left unchanged, so retrying the cancel is safe. If the provider's debit callbacks still arrive at your own endpoint, forward each raw callback to `POST /v1/hubtel/recurring-callbacks` so the invoice's debits keep settling the subscription.
+A subscription can be billed by a recurring invoice that already exists outside mgPass. Adopting one onto a subscription sends [`subscription.created`](/guides/subscriptions/webhooks) with `status: "active"`, the plan amount and currency, and `payment_id: null`. A [switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) moves an adopted subscription to Direct Debit: the subscriber approves once, the invoice ends, and the fixed terms below stop applying. Until then, adopted subscriptions have fixed terms: resume, plan change, and reactivation answer 400 `adopted_invoice_fixed_terms`, and cancel answers 503 `adopted_invoice_cancel_pending` when the invoice could not be cancelled — the subscription is left unchanged, so retrying the cancel is safe. If the provider's debit callbacks still arrive at your own endpoint, forward each raw callback to `POST /v1/hubtel/recurring-callbacks` so the invoice's debits keep settling the subscription.
 
 ## Retry schedule
 
@@ -148,13 +148,15 @@ Cancelling from the subscription page in the [account portal](https://mgpass.net
 
 ## Refunds, extends and pay links
 
-Three calls cover the awkward middle of the lifecycle — after the money moved but before the period ends.
+These calls cover the awkward middle of the lifecycle — after the money moved but before the period ends.
 
 To give money back, [refund the charge](/api-reference/subscriptions-tenant/refund-subscription-charge) in full or in part. Card charges and full Direct Debit refunds move automatically; other mobile-money refunds wait by hand. Refunds of debits billed by an adopted recurring invoice come from your own merchant account, so you [close them yourself](/api-reference/subscriptions-tenant/complete-subscription-refund) once you have sent the money. Follow every refund through [List subscription charges](/api-reference/subscriptions-tenant/list-subscription-charges) and the `subscription.refund_updated` webhook.
 
 To give time instead of money, [extend the subscription](/api-reference/subscriptions-tenant/extend-subscription) by up to 31 days per call — at most 31 days per subscription in any 30 days. Only `active` and `trialing` subscriptions qualify, and the billing date moves with the extension.
 
 To collect from a subscriber who can pay but has not, [text them a pay link](/api-reference/subscriptions-tenant/create-pay-link). It suits `past_due` subscribers (and `active` ones already due) on the prompted mobile-money path: one tap sends the approval prompt to their phone. Each subscription can be texted once per 24 hours.
+
+To stop the prompts altogether, [text a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link). An MTN or Telecel subscriber on a GHS plan, paying by prompt or by an adopted recurring invoice, approves Direct Debit once on their phone. Nothing is charged at approval, and the next renewal is collected with no prompt. The link lasts up to 7 days, and each subscription can be texted once per 24 hours.
 
 ## What's next
 

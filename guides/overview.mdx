@@ -100,9 +100,9 @@ See [One-off payments](/guides/one-off-payments).
 
 ### Subscriptions Engine
 
-Plans, hosted and embedded checkout, card billing in GHS and USD, promo codes, trials, family / multi-seat plans, sponsored subs, upgrade proration, and renewals driven by per-subscription coordination services. JWT entitlements are signed on demand. Every state transition emits a webhook: `subscription.created`, `.activated`, `.renewed`, `.payment_failed`, `.unpaid`, `.cancelled`, `.expired`, `.plan_changed`. The embed widget (`https://auth.mgpass.net/sdk/checkout.js`) ships with an SRI hash and origin-checks against `allowed_widget_origins` on the Subscriptions capability.
+Plans, hosted and embedded checkout, card billing in GHS and USD, promo codes, trials, family / multi-seat plans, sponsored subs, upgrade proration, and renewals driven by per-subscription coordination services. JWT entitlements are signed on demand. Every state transition and plan change emits a webhook; see the [event catalog](/guides/webhooks#event-catalog). The embed widget (`https://auth.mgpass.net/sdk/checkout.js`) ships with an SRI hash and origin-checks against `allowed_widget_origins` on the Subscriptions capability.
 
-Annual plans can be paid by card or mobile money. New MTN and Telecel subscribers on GHS plans approve once at checkout, and their renewals debit with no prompt; other mobile-money renewals still prompt the subscriber's handset each cycle.
+Annual plans can be paid by card or mobile money. MTN and Telecel subscribers on GHS plans approve automatic payments once, at checkout or later from a [switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link), and renew with no prompt. AirtelTigo renewals still prompt the subscriber's handset each cycle, as do MTN and Telecel subscriptions that haven't switched.
 
 ### Rewards
 

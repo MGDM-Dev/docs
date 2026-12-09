@@ -85,6 +85,7 @@ Write endpoints are rate-limited per `application_id` using a minute-bucket. Exc
 | `POST /v1/plans`, `PATCH /v1/plans/:id` | 30 / min |
 | `POST /v1/subscriptions/:id/cancel` | 30 / min |
 | `POST /v1/subscriptions/:id/change-plan` | 30 / min |
+| `POST /v1/subscriptions/:id/direct-debit-switch-link`, `…/direct-debit-switch-link/send` | 30 / min |
 | `POST /v1/subscriptions/:id/reactivate` | 30 / min |
 | `POST /v1/subscriptions/:id/apply-promo` | 30 / min |
 | `POST /v1/promo-codes` | 30 / min |

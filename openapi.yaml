@@ -1414,34 +1414,99 @@ paths:
       security: [{ tenantApiKey: [] }]
       summary: Tenant — change plan
       description: |
-        A plan change that costs money needs a card on file, otherwise 400
-        `upgrade_requires_card`. Only `active` and `trialing` subscriptions can
-        change plan. The same plan as the current one is 400 `invalid_request`.
+        Moves an `active` or `trialing` subscription to another plan of the same
+        application, in the same currency. Credit is the unused share of what
+        was actually paid for the current period, less refunds, never the list
+        price. A change that costs something now is charged and starts a new
+        period. A change that costs nothing now is scheduled for the period end
+        (`pending_change` on the subscription); naming the current plan clears
+        it, and so does cancelling. A Direct Debit change answers 202 and
+        switches when the debit settles; a failed debit changes nothing and
+        sends `subscription.plan_change_failed`. Rate limit: 30 requests per
+        minute per application.
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
         - in: header
           name: Idempotency-Key
           required: false
           schema: { type: string }
-          description: Scoped per subscription — the same key on the same subscription replays the first answer and charges once; the same key on two different subscriptions processes both.
+          description: Scoped per subscription — the same key on the same subscription replays the first answer (a 202 included) and charges once; the same key on two different subscriptions processes both.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [plan_id]
+              required: [new_plan_id]
               properties:
-                plan_id: { type: string }
-                proration_mode: { type: string, enum: [credit_now, credit_next_invoice, none] }
+                new_plan_id: { type: string }
+                end_trial: { type: boolean, default: false, description: 'Only `true` counts. Ends a trial now and charges the new plan in full; otherwise a trialing subscription keeps its trial.' }
       responses:
         '200':
-          description: Updated subscription.
+          description: 'Changed, scheduled, or a scheduled change cleared (`status: unchanged`, `pending_plan_id: null`).'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Subscription' }
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      status: { type: string, enum: [changed, scheduled] }
+                      chargeAmount: { type: integer, description: 'Minor units charged now. 0 for a scheduled change or a kept trial.' }
+                      newPlan: { type: string, description: "The new plan's name, not its id." }
+                      trialPreserved: { type: boolean }
+                      effective_at: { type: integer, description: 'Unix seconds.' }
+                      payment_id: { type: [string, "null"] }
+                  - type: object
+                    properties:
+                      status: { type: string, const: unchanged }
+                      pending_plan_id: { type: "null" }
+        '202':
+          description: A Direct Debit debit was sent. The plan switches when it settles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: pending }
+                  payment_id: { type: string }
+                  new_plan_id: { type: string }
         '400':
-          description: '`invalid_request` (missing or unchanged plan), `invalid_state` (status is not `active` or `trialing`), `upgrade_requires_card` (the change costs money and no card is on file), or `adopted_invoice_fixed_terms` (the subscription is billed by an adopted recurring invoice with fixed terms).'
+          description: '`invalid_request` (missing `new_plan_id`, or the current plan with nothing scheduled), `invalid_state` (status is not `active` or `trialing`), `currency_mismatch`, `upgrade_requires_card` (the change costs money and nothing is on file), `upgrade_requires_direct_debit` (the change costs money and the subscription pays by prompted mobile money, or a Direct Debit plan is not in GHS), `adopted_invoice_fixed_terms` (billed by an adopted recurring invoice), or `change_failed` (the charge was declined or could not be sent; nothing changed).'
+        '404':
+          description: Subscription not found, or the new plan belongs to a different application.
+        '409':
+          description: '`plan_change_pending` — a Direct Debit plan change is still settling, or another mobile-money charge is in flight. `idempotency_key_conflict` — the key was already used on this subscription with a different body.'
+        '429':
+          description: '`rate_limit_exceeded`.'
+
+  /v1/subscriptions/{id}/change-plan/preview:
+    get:
+      operationId: tenantPreviewSubscriptionPlanChange
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — preview a plan change
+      description: |
+        Returns the quote the change-plan endpoint acts on and changes nothing.
+        Amounts are minor units in the current plan's currency. A target plan
+        in another currency answers 200 with `refusal: currency_mismatch` and
+        null amounts. Rate limit: 600 per subscription per minute, 35,000 per
+        application per minute.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: new_plan_id, required: true, schema: { type: string } }
+        - { in: query, name: end_trial, required: false, schema: { type: string, enum: ['true'] }, description: 'Only `true` counts: quote ending a trial now.' }
+      responses:
+        '200':
+          description: The quote.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanChangeQuote' }
+        '400':
+          description: '`invalid_request` — `new_plan_id` is missing.'
+        '404':
+          description: Subscription not found, or the plan belongs to a different application.
+        '429':
+          description: '`rate_limit_exceeded`, with `Retry-After`, `X-RateLimit-Limit` and `X-RateLimit-Remaining`.'
 
   /v1/subscriptions/{id}/apply-promo:
     post:
@@ -1721,6 +1786,77 @@ paths:
           description: '`pay_link_sms_limited` — a pay link was already texted for this subscription in the last 24 hours. Still carries a fresh link (`url`, `expires_at`, `sent: false`, `to: null`) with `retry_after` and `resets_at`, plus a `Retry-After` header. The previously texted link is revoked.'
         '502':
           description: '`pay_link_sms_failed` — the link was issued but the text could not be sent. Carries the link; the text slot was refunded, so retrying texts.'
+
+  /v1/subscriptions/{id}/direct-debit-switch-link:
+    post:
+      operationId: tenantCreateDirectDebitSwitchLink
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — issue a Direct Debit switch link
+      description: |
+        Issues a link that moves a prompted or adopted mobile-money
+        subscription (MTN or Telecel, GHS plan, `active` or `past_due`, not
+        cancelling) to Direct Debit. The subscriber approves once; nothing is
+        charged at approval and the next renewal is collected with no prompt.
+        Revokes earlier links. Expires after at most 7 days. No body. Rate
+        limit: 30 requests per minute per application.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      responses:
+        '201':
+          description: Issued link.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  expires_at: { type: integer, description: 'Unix seconds.' }
+        '404':
+          description: '`not_found` — subscription does not exist or belongs to a different application.'
+        '409':
+          description: '`switch_unavailable` — the subscription cannot switch. The reason is in `message` only.'
+        '429':
+          description: '`rate_limit_exceeded`.'
+
+  /v1/subscriptions/{id}/direct-debit-switch-link/send:
+    post:
+      operationId: tenantSendDirectDebitSwitchLink
+      tags: [Subscriptions]
+      security: [{ tenantApiKey: [] }]
+      summary: Tenant — text a Direct Debit switch link
+      description: |
+        Issues a switch link and texts it to the subscriber. One text per
+        subscription per 24 hours. No body. Rate limit: 30 requests per minute
+        per application.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+          description: Scoped per subscription. 429 and 5xx answers are not stored, so retry on the same key.
+      responses:
+        '200':
+          description: Link texted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sent: { type: boolean, const: true }
+                  expires_at: { type: integer, description: 'Unix seconds.' }
+                  to: { type: string, description: 'The number texted, masked to its last 3 digits.' }
+        '400':
+          description: '`idempotency_key_required` or `invalid_idempotency_key`.'
+        '404':
+          description: '`not_found` — subscription does not exist or belongs to a different application.'
+        '409':
+          description: '`switch_unavailable` with `details.reason`: `not_eligible`, `network_unavailable`, `currency_not_supported`, `direct_debit_unavailable`, `plan_missing`, `app_missing` or `amount_mismatch`. `idempotency_key_conflict` — the key was already used for a different request.'
+        '429':
+          description: '`switch_link_recently_sent` — already texted in the last 24 hours. `rate_limit_exceeded` — over 30 requests a minute.'
+        '502':
+          description: '`sms_send_failed` — the text could not be sent; the 24-hour slot was released. Retry on the same key.'
 
   /v1/sponsored-subscriptions:
     post:
@@ -5301,6 +5437,20 @@ components:
         sponsored_reason: { type: [string, "null"] }
         payment_provider: { type: [string, "null"], enum: [paystack, hubtel, sponsored] }
         payment_method: { type: [string, "null"], enum: [mobile_money, card, null], description: 'How the subscription renews. The card or wallet itself is never returned.' }
+        pending_change:
+          description: 'A plan change waiting to take effect, or null. Cancelling clears it.'
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                kind: { type: string, const: scheduled }
+                new_plan_id: { type: string }
+                effective_at: { type: integer, description: 'Unix seconds: the current period end.' }
+            - type: object
+              properties:
+                kind: { type: string, const: awaiting_payment }
+                new_plan_id: { type: string }
+                payment_id: { type: string }
         seat_count: { type: integer }
         seats:
           type: array
@@ -5633,6 +5783,8 @@ components:
         - $ref: '#/components/schemas/EventSubscriptionResumed'
         - $ref: '#/components/schemas/EventSubscriptionExpired'
         - $ref: '#/components/schemas/EventSubscriptionPlanChanged'
+        - $ref: '#/components/schemas/EventSubscriptionPlanChangeScheduled'
+        - $ref: '#/components/schemas/EventSubscriptionPlanChangeFailed'
         - $ref: '#/components/schemas/EventPaymentSucceeded'
         - $ref: '#/components/schemas/EventPaymentFailed'
         - $ref: '#/components/schemas/EventPaymentAbandoned'
@@ -5801,6 +5953,41 @@ components:
                 application_id: { type: string }
                 trial_preserved: { type: boolean }
                 payment_id: { type: [string, "null"], description: 'Null when nothing was charged.' }
+                effective: { type: string, enum: [now, period_end], description: '`now`: at the request, or when a Direct Debit debit settled. `period_end`: a scheduled change applied by the renewal, which then charges `amount`; `payment_id` is null.' }
+
+    EventSubscriptionPlanChangeScheduled:
+      allOf:
+        - $ref: '#/components/schemas/WebhookEventEnvelope'
+        - type: object
+          properties:
+            event_type: { type: string, const: subscription.plan_change_scheduled }
+            data:
+              type: object
+              description: 'A plan change that costs nothing now was scheduled for the period end.'
+              properties:
+                subscription_id: { type: string }
+                user_id: { type: string }
+                application_id: { type: string }
+                previous_plan_id: { type: string }
+                new_plan_id: { type: string }
+                effective_at: { type: integer, description: 'Unix seconds: the current period end.' }
+
+    EventSubscriptionPlanChangeFailed:
+      allOf:
+        - $ref: '#/components/schemas/WebhookEventEnvelope'
+        - type: object
+          properties:
+            event_type: { type: string, const: subscription.plan_change_failed }
+            data:
+              type: object
+              description: 'A Direct Debit plan-change debit failed. The subscription stays on its plan; its status does not change.'
+              properties:
+                subscription_id: { type: string }
+                user_id: { type: string }
+                application_id: { type: string }
+                new_plan_id: { type: string }
+                payment_id: { type: string }
+                reason: { type: string, description: 'Free text for logs. Do not parse it.' }
 
     EventPaymentSucceeded:
       allOf:
@@ -5881,6 +6068,21 @@ components:
             data:
               type: object
               description: 'Farewell event sent once when the application is deleted.'
+
+    PlanChangeQuote:
+      type: object
+      description: 'Amounts are minor units in the current plan currency. `charge_amount`, `credit` and `new_period_end` are null when `refusal` is `invalid_state`, `adopted_invoice_fixed_terms` or `currency_mismatch`.'
+      properties:
+        effective: { type: string, enum: [now, period_end, trial_end] }
+        charge_amount: { type: [integer, "null"] }
+        credit: { type: [integer, "null"], description: 'Unused share of what was paid for the current period, less refunds.' }
+        currency: { type: string, enum: [GHS, USD] }
+        effective_at: { type: integer, description: 'Unix seconds.' }
+        new_period_end: { type: [integer, "null"], description: 'Unix seconds.' }
+        rail: { type: string, enum: [card, direct_debit, momo_prompt, none] }
+        refusal:
+          type: [string, "null"]
+          enum: [invalid_request, invalid_state, adopted_invoice_fixed_terms, currency_mismatch, upgrade_requires_card, upgrade_requires_direct_debit, plan_change_pending, null]
 
     ProrationPreview:
       type: object

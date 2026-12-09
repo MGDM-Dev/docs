@@ -6,6 +6,8 @@ api: "POST /v1/subscriptions/{id}/cancel"
 
 Schedules a cancellation. By default the subscription stays `active` until `current_period_end`, then transitions to `cancelled`. Pass `immediate: true` to terminate access right now.
 
+Cancelling clears any pending [plan change](/api-reference/subscriptions-tenant/change-plan): `pending_change` reads `null` afterwards, and a scheduled change never applies.
+
 A `subscription.cancelled` webhook fires when the cancellation actually takes effect (right away for immediate cancellations; at period end otherwise). See the [lifecycle guide](/guides/subscriptions/lifecycle) for the full state diagram.
 
 Requires the `X-API-Key` header with a Subscriptions capability key.
