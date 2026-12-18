@@ -46,6 +46,8 @@ credit  = floor(seconds_left / period_seconds × paid)
 charge  = max(0, new_plan.price − credit)
 ```
 
+Days added by [Extend subscription](/api-reference/subscriptions-tenant/extend-subscription) are free, so they add no credit. `seconds_left` and `period_seconds` count only the window that was paid for: after an extend the credit is the same as before it, and inside the added days it is 0.
+
 A period with nothing paid gives no credit, for example on a sponsored or imported subscription. A move to any paid plan is then charged in full, now. A subscriber who paid half price for the period through a [promo code](/guides/subscriptions/checkout#promo-codes) gets half the credit.
 
 All amounts are in minor units of the current plan's currency.
@@ -68,14 +70,14 @@ Worked examples on a 30-day period, in GHS:
 
 A cheaper plan late in the period can cost something now: the credit left is smaller than the new plan's price, so the change is charged and a new period starts. Nothing is forfeited either way. A change that would leave credit over waits for the period end instead of charging.
 
-A new change replaces a scheduled one. Changing to the current plan clears a scheduled change. [Cancelling](/api-reference/subscriptions-tenant/cancel-subscription) the subscription clears it too.
+A new change replaces a scheduled one. Changing to the current plan clears a scheduled change. [Cancelling](/api-reference/subscriptions-tenant/cancel-subscription) the subscription clears it too. If a scheduled change's plan is no longer available at the period end, the renewal stays on the current plan and sends `subscription.plan_change_failed`.
 
 ## How the charge is paid
 
 | How the subscription pays | A change that costs something now |
 |---|---|
 | Card | Charged now. The plan switches once the charge succeeds; a decline changes nothing. |
-| Direct Debit (MTN or Telecel mobile money, approved once) | Debited without a prompt. Change plan answers `202`, and `pending_change.kind` is `awaiting_payment`. The plan switches, and its new period starts, when the debit settles. A failed debit changes nothing and sends `subscription.plan_change_failed`. Another change waits with `409 plan_change_pending` until it settles. |
+| Direct Debit (MTN or Telecel mobile money, approved once) | Debited without a prompt. Change plan answers `202`, and `pending_change.kind` is `awaiting_payment`. The plan switches, and its new period starts, when the debit settles. A failed debit changes nothing and sends `subscription.plan_change_failed`. Another change waits with `409 plan_change_pending` until it settles. If the subscription is cancelled while the debit is in flight, the debit is refunded when it settles and the plan doesn't change. |
 | Mobile money that prompts each renewal | Refused with `upgrade_requires_direct_debit`. [Send a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) to move the subscriber to Direct Debit first. |
 | Nothing on file | Refused with `upgrade_requires_card`. |
 
@@ -103,6 +105,6 @@ To move existing subscribers to a new price for the same product, create a new p
 |---|---|
 | `subscription.plan_changed` | The plan switched. `effective` is `now` for a change made at the request or when a Direct Debit debit settles, and `period_end` for a scheduled change applied at renewal. |
 | `subscription.plan_change_scheduled` | A change that costs nothing now was scheduled for the period end. |
-| `subscription.plan_change_failed` | A Direct Debit plan-change debit failed. The subscription stays on its plan. |
+| `subscription.plan_change_failed` | A Direct Debit plan-change debit failed, or a scheduled change's plan was no longer available at the period end. The subscription stays on its plan. |
 
 Payloads are in [Subscription webhooks](/guides/subscriptions/webhooks).

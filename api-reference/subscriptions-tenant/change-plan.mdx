@@ -9,14 +9,14 @@ Moves the subscription to `new_plan_id`. Both plans must belong to the same [App
 - **A change that costs something now is immediate.** It charges `max(0, new plan price − credit)`, and a new period starts on the new plan.
 - **A change that costs nothing now is scheduled** for the end of the current period. The subscriber keeps what they paid for. At the period end the renewal switches the plan and charges the new plan's price. Until then the subscription shows it in [`pending_change`](/api-reference/subscriptions-tenant/list-subscriptions).
 
-The credit is the unused share of what was actually paid for the current period, less refunds. It is never worked out from the list price. A period with nothing paid gives no credit, for example a trial or a sponsored or imported subscription. See [Plan changes](/guides/subscriptions/changes) for the math.
+The credit is the unused share of what was actually paid for the current period, less refunds. It is never worked out from the list price. Days added by [Extend subscription](/api-reference/subscriptions-tenant/extend-subscription) add no credit. A period with nothing paid gives no credit, for example a trial or a sponsored or imported subscription. See [Plan changes](/guides/subscriptions/changes) for the math.
 
 Call [Preview plan change](/api-reference/subscriptions-tenant/preview-plan-change) first. It returns the same quote, and its `refusal` is the code this endpoint would answer.
 
 How a charge is collected:
 
 - **Card on file:** charged now. The plan switches once the charge succeeds; a declined card changes nothing.
-- **Direct Debit:** the subscriber has approved automatic mobile-money payments, so the debit goes out without a prompt and the endpoint answers `202`. The plan switches, and its new period starts, when the debit settles. A failed debit changes nothing and sends [`subscription.plan_change_failed`](/guides/subscriptions/webhooks).
+- **Direct Debit:** the subscriber has approved automatic mobile-money payments, so the debit goes out without a prompt and the endpoint answers `202`. The plan switches, and its new period starts, when the debit settles. A failed debit changes nothing and sends [`subscription.plan_change_failed`](/guides/subscriptions/webhooks). If the subscription is cancelled while the debit is in flight, the debit is refunded when it settles and the plan doesn't change.
 - **Mobile money that prompts each renewal:** cannot pay for a plan change, so it answers `400 upgrade_requires_direct_debit`. [Send a switch link](/api-reference/subscriptions-tenant/send-direct-debit-switch-link) to move the subscriber to Direct Debit first.
 - **Nothing on file:** `400 upgrade_requires_card`.
 

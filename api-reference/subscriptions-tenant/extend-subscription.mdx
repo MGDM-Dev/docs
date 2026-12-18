@@ -6,6 +6,8 @@ api: "POST /v1/subscriptions/{id}/extend"
 
 Moves the subscription's current period end forward by `days`, with no charge — goodwill after an outage, for example. On an `active` subscription the billing date becomes the new end, so the days persist into the next period instead of being swallowed at the next renewal. On a `trialing` subscription the trial end moves instead. A [`subscription.extended`](/guides/subscriptions/webhooks) webhook fires.
 
+The added days are free, so they add no [plan-change](/guides/subscriptions/changes#the-credit) credit: a plan change after an extend gets the same credit it would have got before it, and none inside the added days.
+
 Only `active` and `trialing` subscriptions can be extended. A subscription managed by the payment provider, one billed by a recurring invoice, and one with a renewal in flight are all refused. Each subscription can be extended at most 31 days in any trailing 30 days.
 
 Requires the `X-API-Key` header with a Subscriptions capability key. Rate limit: 30 requests per minute per application. Each application can also make at most 100 extensions per day; over that, the answer is `429` with `Retry-After` and `resets_at`.
