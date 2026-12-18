@@ -1422,8 +1422,10 @@ paths:
         (`pending_change` on the subscription); naming the current plan clears
         it, and so does cancelling. A Direct Debit change answers 202 and
         switches when the debit settles; a failed debit changes nothing and
-        sends `subscription.plan_change_failed`. Rate limit: 30 requests per
-        minute per application.
+        sends `subscription.plan_change_failed`, and a debit still in flight
+        when the subscription is cancelled is refunded when it settles. Days
+        added by an extend add no credit. Rate limit: 30 requests per minute
+        per application.
       parameters:
         - { in: path, name: id, required: true, schema: { type: string } }
         - in: header
@@ -6024,14 +6026,16 @@ components:
             event_type: { type: string, const: subscription.plan_change_failed }
             data:
               type: object
-              description: 'A Direct Debit plan-change debit failed. The subscription stays on its plan; its status does not change.'
+              description: 'A plan change could not go through: a Direct Debit plan-change debit failed, or a scheduled change''s plan was no longer available at the period end. The subscription stays on its plan; its status does not change.'
               properties:
                 subscription_id: { type: string }
                 user_id: { type: string }
                 application_id: { type: string }
                 new_plan_id: { type: string }
-                payment_id: { type: string }
+                payment_id: { type: [string, 'null'], description: 'The failed debit; null when a scheduled change was dropped.' }
                 reason: { type: string, description: 'Free text for logs. Do not parse it.' }
+                pay_url: { type: [string, 'null'], description: 'Hosted page where the subscriber can pay or change how they pay, valid up to 7 days. Null when none could be made, and always null for a dropped scheduled change.' }
+                effective: { type: string, const: period_end, description: 'Present only when a scheduled change was dropped.' }
 
     EventPaymentSucceeded:
       allOf:
